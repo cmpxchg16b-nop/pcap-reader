@@ -1,0 +1,14 @@
+.git
+.gitignore
+.agent
+.ai
+.verification
+node_modules
+build
+dist
+.next
+example-data
+docs
+*.tsbuildinfo
+.DS_Store
+npm-debug.log*

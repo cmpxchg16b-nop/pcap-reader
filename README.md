@@ -53,6 +53,71 @@ npm run dev
 
 运行 `npm test` 可从真实文件字节验证容器读取、UDP／TCP 协议解析、TCP 乱序与重传重组、跨文件聚合和负向边界；`npm run fixtures:generate` 可重建最小测试夹具。H.323、SIP over TLS / SCTP、IPv6、VLAN、IP 分片重组、信令媒体关联与媒体播放尚未实现。
 
+## Docker 静态部署
+
+`Dockerfile` 在 `BUILDPLATFORM` 上执行依赖准备、Next.js 构建和静态文件整理，最终运行镜像使用 `TARGETPLATFORM` 的 nginx 或 Caddy 基镜像。构建默认选择 nginx，也可通过 `--target caddy` 切换；运行时均不包含 Node.js 和 `node_modules`。
+
+### nginx（默认）
+
+```bash
+docker build -t pcap-reader:nginx .
+docker run --rm -p 8080:8080 pcap-reader:nginx
+```
+
+`docker/nginx/` 是完整的开箱即用配置目录，包含主配置、MIME 类型、站点配置和安全响应头。镜像已内置该目录，也可在运行时覆盖：
+
+```bash
+docker run --rm -p 8080:8080 \
+  -v "$PWD/docker/nginx:/etc/nginx:ro" \
+  pcap-reader:nginx
+```
+
+nginx 使用非特权镜像并监听 `8080`，静态资源缓存一年，HTML 使用 `no-cache`。
+
+### Caddy（可选）
+
+```bash
+docker build --target caddy -t pcap-reader:caddy .
+docker run --rm -p 8080:8080 pcap-reader:caddy
+```
+
+`docker/caddy/Caddyfile` 支持在解析前注入环境变量：
+
+- `SITE_ROOT`：静态文件目录，默认 `/srv`。
+- `CADDY_HOSTNAME`：站点地址，默认 `:8080`。设为公开主机名（例如 `pcap.example.com`）后，Caddy 会自动申请和续期 HTTPS 证书，并将 HTTP 重定向到 HTTPS。
+
+自定义配置目录可在运行时挂载：
+
+```bash
+docker run --rm -p 8080:8080 \
+  -v "$PWD/docker/caddy:/etc/caddy:ro" \
+  pcap-reader:caddy
+```
+
+公开域名启用 Automatic HTTPS 时，需先让 DNS 指向服务器并放行 80／443 端口，同时持久化证书数据：
+
+```bash
+docker run --rm \
+  -e CADDY_HOSTNAME=pcap.example.com \
+  -p 80:80 -p 443:443 -p 443:443/udp \
+  -v "$PWD/docker/caddy:/etc/caddy:ro" \
+  -v caddy_data:/data \
+  -v caddy_config:/config \
+  pcap-reader:caddy
+```
+
+### 多平台镜像
+
+```bash
+docker buildx build \
+  --platform linux/amd64,linux/arm64 \
+  --target nginx \
+  -t registry.example.com/team/pcap-reader:nginx \
+  --push .
+```
+
+将 `--target` 改为 `caddy` 并调整标签即可构建 Caddy 多平台镜像。`registry.example.com/team` 需替换为实际镜像仓库。
+
 ## 参考链接
 
 - [Media Source Extensions API](https://developer.mozilla.org/en-US/docs/Web/API/Media_Source_Extensions_API)
