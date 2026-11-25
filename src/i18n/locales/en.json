@@ -83,18 +83,17 @@
     "notAnalyzed": "No completed analysis yet",
     "analyzedAt": "Analyzed {{date}}",
     "stale": "Data sources changed; analysis needs updating",
-    "demoOnly": "For UI demonstration only"
+    "demoOnly": "Demo data"
   },
   "analysis": {
-    "fileContentUnavailable": "The content of \"{{name}}\" is no longer available. Select it again before analyzing. The previous result was preserved.",
-    "unsupportedCapture": "\"{{name}}\" is not a supported pcap or pcapng file. The previous result was preserved.",
-    "invalidCapture": "The global header of \"{{name}}\" is invalid or unsupported: {{reason}}. The previous result was preserved.",
-    "captureReadFailed": "Could not read \"{{name}}\": {{reason}}. The previous result was preserved.",
+    "fileContentUnavailable": "The content of \"{{name}}\" is no longer available. Select it again before analyzing.",
+    "unsupportedCapture": "\"{{name}}\" is not a supported pcap or pcapng file.",
+    "invalidCapture": "The global header of \"{{name}}\" is invalid or unsupported: {{reason}}.",
+    "captureReadFailed": "Could not read \"{{name}}\": {{reason}}.",
     "diagnosticsTitle": "Analysis diagnostics ({{count}})",
     "packetNumber": "packet {{number}}",
     "byteOffset": "byte offset {{offset}}",
-    "moreDiagnostics": "{{count}} more diagnostics are not expanded here.",
-    "resultStorageFailed": "Analysis completed, but the result could not be saved to IndexedDB. The previous result was not replaced.",
+    "resultStorageFailed": "Analysis completed, but the result could not be saved to IndexedDB.",
     "savedResultUnavailable": "The saved analysis result is unavailable. Select the files again and analyze them."
   },
   "progress": {
@@ -122,7 +121,7 @@
     "unsupportedTransport": "Non-UDP/TCP or unsupported transport protocol; this packet was not decoded.",
     "packetTruncated": "A link, network, or transport header is truncated; this packet was skipped.",
     "packetInvalid": "A link, network, or transport length is invalid; this packet was skipped.",
-    "packetFragmented": "IPv4 fragment skipped; fragment reassembly is outside this phase.",
+    "packetFragmented": "IPv4 fragment skipped.",
     "sipInvalid": "The SIP candidate has an invalid request line, status line, or headers.",
     "sipMissingCallId": "The SIP message has no Call-ID and cannot be grouped; it was skipped.",
     "sipInvalidContentLength": "Content-Length is missing or invalid; TCP streams require it to determine message boundaries.",
@@ -135,7 +134,7 @@
     "tcpOverlapConflict": "Retransmitted or overlapping TCP bytes conflict; the ambiguous suffix was not parsed.",
     "tcpStreamTooLarge": "A directional TCP stream exceeded the 16 MiB safety limit and was not reassembled.",
     "h323RasInvalid": "The RAS candidate failed H.225.0 aligned-PER structural validation.",
-    "h323H225TpktIncomplete": "The H.225 TCP stream ended with an incomplete TPKT; later boundaries were not guessed.",
+    "h323H225TpktIncomplete": "The H.225 TCP stream ended with an incomplete TPKT.",
     "h323H225TpktInvalid": "The H.225 TPKT version, reserved byte, or declared length is invalid.",
     "h323H225Invalid": "H.225/Q.931 or H.323-UU-PDU decoding failed; the message was excluded from normal statistics.",
     "h323H245TpktIncomplete": "The independent H.245 channel ended with an incomplete TPKT.",
@@ -180,7 +179,7 @@
     "headers": "SIP Headers",
     "body": "SDP / Message Body",
     "emptyTitle": "No SIP signaling recognized",
-    "emptyDescription": "Add files and click Analyze. An empty result covers only supported protocols; use diagnostics to understand why traffic was not recognized."
+    "emptyDescription": "Add files and click Analyze."
   },
   "media": {
     "title": "Media flows",
@@ -199,13 +198,13 @@
     "sourcePort": "Source port",
     "destinationAddress": "Destination address",
     "destinationPort": "Destination port",
-    "footnote": "Total size includes complete RTP headers, extensions, and padding. PT corrections and signaling association remain future work.",
+    "footnote": "Total size includes complete RTP headers, extensions, and padding.",
     "emptyTitle": "No RTP media flows recognized",
-    "emptyDescription": "Add files and click Analyze. Candidates require structural and continuity checks; no recognition does not prove that media is absent."
+    "emptyDescription": "Add files and click Analyze."
   },
   "h323": {
     "title": "H.323 layered statistics",
-    "description": "Inspect real protocol events across RAS, H.225/Q.931, H.245, and RTP/RTCP. Business call state machines are outside this phase.",
+    "description": "Inspect protocol events across RAS, H.225/Q.931, H.245, and RTP/RTCP.",
     "layers": {
       "ras": "RAS",
       "h225": "H.225/Q.931",
@@ -216,7 +215,6 @@
     "timeRange": "Time range: {{range}}",
     "noMessages": "No messages were recognized in this layer.",
     "coverageIncomplete": "The event safety limit was reached; results in this layer are incomplete.",
-    "projectMedia": "Media is project-level evidence and has not been associated with a specific H.323 call.",
     "filters": {
       "messageType": "Message type",
       "source": "Data source",
@@ -241,7 +239,7 @@
       "evidence": "Evidence"
     },
     "openEvidence": "Details",
-    "noMatchingMessages": "No messages match the current filters. Underlying results and statistics are unchanged.",
+    "noMatchingMessages": "No messages match the current filters.",
     "rowsPerPage": "Rows per page",
     "displayedRows": "{{from}}–{{to}} of {{count}}",
     "flowColumns": {
@@ -252,7 +250,7 @@
       "association": "Association"
     },
     "unassociated": "Project-level / unassociated",
-    "noFlows": "No RTP flows met the continuity requirements.",
+    "noFlows": "No RTP flows recognized.",
     "evidenceTitle": "{{type}} · Evidence details",
     "evidence": {
       "timestamp": "Full capture timestamp",
@@ -265,21 +263,18 @@
       "source": "Data source",
       "frame": "Displayed frame number (one-based)",
       "byteOffset": "Absolute frame byte offset",
-      "correlation": "Correlation hints (not business conclusions)",
+      "correlation": "Correlation hints",
       "attributes": "Decoded fields"
-    },
-    "rawBytesUnavailable": "This phase provides structured fields and original-position references, not a Wireshark-style raw-byte browser. Reselect data sources after a refresh if file bytes must be read again."
+    }
   },
   "notifications": {
     "nameRequired": "Enter a project name.",
     "created": "Project \"{{name}}\" created and opened.",
-    "demoRefreshed": "Demo results refreshed; no real capture parsing was performed.",
-    "analysisReady": "Real capture analysis completed and the result was saved.",
-    "analysisReadyWithWarnings": "Real capture analysis completed with {{count}} warning/error diagnostics; the result was saved.",
-    "analysisFailed": "Analysis failed. Check the error or select the file again. The previous result was not overwritten.",
+    "demoRefreshed": "Demo results refreshed.",
+    "analysisReady": "Capture analysis completed and the result was saved.",
+    "analysisFailed": "Analysis failed. Check the error or select the file again.",
     "added": "Added {{count}} files",
     "reattached": "Reattached {{count}} files",
-    "fileSessionOnly": "File contents are available only in this page session.",
     "storageError": "The browser could not save the workspace. Check localStorage permissions or available space.",
     "indexedDbError": "The browser could not save or restore analysis results. Check IndexedDB permissions or available space."
   }

@@ -83,18 +83,17 @@
     "notAnalyzed": "尚未完成分析",
     "analyzedAt": "分析于 {{date}}",
     "stale": "数据源已变更，需要重新分析",
-    "demoOnly": "仅用于界面演示"
+    "demoOnly": "演示数据"
   },
   "analysis": {
-    "fileContentUnavailable": "文件“{{name}}”的内容已不可用，请重新选择该文件后再分析。旧结果已保留。",
-    "unsupportedCapture": "文件“{{name}}”不是受支持的 pcap / pcapng 格式。旧结果已保留。",
-    "invalidCapture": "文件“{{name}}”的全局头无效或不受支持：{{reason}}。旧结果已保留。",
-    "captureReadFailed": "无法读取文件“{{name}}”：{{reason}}。旧结果已保留。",
+    "fileContentUnavailable": "文件“{{name}}”的内容已不可用，请重新选择该文件后再分析。",
+    "unsupportedCapture": "文件“{{name}}”不是受支持的 pcap / pcapng 格式。",
+    "invalidCapture": "文件“{{name}}”的全局头无效或不受支持：{{reason}}。",
+    "captureReadFailed": "无法读取文件“{{name}}”：{{reason}}。",
     "diagnosticsTitle": "解析诊断（{{count}}）",
     "packetNumber": "第 {{number}} 包",
     "byteOffset": "字节偏移 {{offset}}",
-    "moreDiagnostics": "另有 {{count}} 条诊断未在此展开。",
-    "resultStorageFailed": "分析已完成，但结果无法保存到 IndexedDB；本次未覆盖旧结果。",
+    "resultStorageFailed": "分析已完成，但结果无法保存到 IndexedDB。",
     "savedResultUnavailable": "已保存的分析结果不可用，请重新选择文件并分析。"
   },
   "progress": {
@@ -122,7 +121,7 @@
     "unsupportedTransport": "非 UDP／TCP 或未支持的传输协议，本包未解码。",
     "packetTruncated": "链路、网络或传输头被截断，本包已跳过。",
     "packetInvalid": "链路、网络或传输长度无效，本包已跳过。",
-    "packetFragmented": "IPv4 分片已跳过；本期不执行分片重组。",
+    "packetFragmented": "IPv4 分片已跳过。",
     "sipInvalid": "SIP 候选的请求行、状态行或 Headers 无效。",
     "sipMissingCallId": "SIP 消息缺少 Call-ID，无法聚合，已跳过。",
     "sipInvalidContentLength": "Content-Length 缺失或不合法；TCP 流必须依靠它确定消息边界。",
@@ -135,7 +134,7 @@
     "tcpOverlapConflict": "TCP 重传或重叠字节内容冲突，无法确认的后续内容未解析。",
     "tcpStreamTooLarge": "单向 TCP 流超过 16 MiB 安全上限，未执行重组。",
     "h323RasInvalid": "RAS 候选未通过 H.225.0 aligned PER 结构校验。",
-    "h323H225TpktIncomplete": "H.225 TCP 字节流以不完整的 TPKT 结束，未猜测后续边界。",
+    "h323H225TpktIncomplete": "H.225 TCP 字节流以不完整的 TPKT 结束。",
     "h323H225TpktInvalid": "H.225 TPKT 版本、保留字节或声明长度无效。",
     "h323H225Invalid": "H.225／Q.931 或 H.323-UU-PDU 解码失败，该消息未进入正常统计。",
     "h323H245TpktIncomplete": "独立 H.245 通道以不完整的 TPKT 结束。",
@@ -180,7 +179,7 @@
     "headers": "SIP Headers",
     "body": "SDP / Message Body",
     "emptyTitle": "未识别到 SIP 信令",
-    "emptyDescription": "添加文件后点击“分析”。空结果仅覆盖当前支持的协议范围，请结合解析诊断判断未识别原因。"
+    "emptyDescription": "添加文件后点击“分析”。"
   },
   "media": {
     "title": "媒体流",
@@ -199,13 +198,13 @@
     "sourcePort": "源端口",
     "destinationAddress": "目的地址",
     "destinationPort": "目的端口",
-    "footnote": "总大小包含完整 RTP 头、扩展和填充。当前仅展示流级摘要；PT 修正和信令关联将在后续阶段实现。",
+    "footnote": "总大小包含完整 RTP 头、扩展和填充。",
     "emptyTitle": "未识别到 RTP 媒体流",
-    "emptyDescription": "添加文件后点击“分析”。候选需通过结构与连续性检查，未识别不代表文件中不存在媒体。"
+    "emptyDescription": "添加文件后点击“分析”。"
   },
   "h323": {
     "title": "H.323 分层统计",
-    "description": "按 RAS、H.225／Q.931、H.245 和 RTP／RTCP 查看真实协议事件；业务呼叫状态机不在本阶段。",
+    "description": "按 RAS、H.225／Q.931、H.245 和 RTP／RTCP 查看协议事件。",
     "layers": {
       "ras": "RAS",
       "h225": "H.225／Q.931",
@@ -216,7 +215,6 @@
     "timeRange": "时间范围：{{range}}",
     "noMessages": "当前层未识别到消息。",
     "coverageIncomplete": "事件数量达到安全上限，当前层结果不完整。",
-    "projectMedia": "媒体为项目级证据，尚未关联到具体 H.323 呼叫。",
     "filters": {
       "messageType": "消息类型",
       "source": "数据源",
@@ -241,7 +239,7 @@
       "evidence": "证据"
     },
     "openEvidence": "详情",
-    "noMatchingMessages": "没有符合当前筛选条件的消息；底层结果和统计未被修改。",
+    "noMatchingMessages": "没有符合当前筛选条件的消息。",
     "rowsPerPage": "每页行数",
     "displayedRows": "{{from}}–{{to}} / {{count}}",
     "flowColumns": {
@@ -252,7 +250,7 @@
       "association": "关联状态"
     },
     "unassociated": "项目级／未关联",
-    "noFlows": "未识别到符合连续性要求的 RTP flow。",
+    "noFlows": "未识别到 RTP flow。",
     "evidenceTitle": "{{type}} · 证据详情",
     "evidence": {
       "timestamp": "完整抓包时间戳",
@@ -265,21 +263,18 @@
       "source": "数据源",
       "frame": "界面帧号（一基）",
       "byteOffset": "绝对帧字节偏移",
-      "correlation": "关联线索（不等于业务结论）",
+      "correlation": "关联线索",
       "attributes": "已解析字段"
-    },
-    "rawBytesUnavailable": "本期提供结构化字段与原始位置定位，不提供 Wireshark 式原始字节浏览；刷新后如需重新读取文件，请重新选择数据源。"
+    }
   },
   "notifications": {
     "nameRequired": "请输入项目名称。",
     "created": "项目“{{name}}”已创建并打开。",
-    "demoRefreshed": "演示结果已刷新；没有执行真实抓包解析。",
-    "analysisReady": "真实抓包分析完成，结果已保存。",
-    "analysisReadyWithWarnings": "真实抓包分析完成，有 {{count}} 条警告或错误诊断；结果已保存。",
-    "analysisFailed": "分析失败，请检查错误或重新选择文件。旧结果未被覆盖。",
+    "demoRefreshed": "演示结果已刷新。",
+    "analysisReady": "抓包分析完成，结果已保存。",
+    "analysisFailed": "分析失败，请检查错误或重新选择文件。",
     "added": "新增 {{count}} 个文件",
     "reattached": "重新关联 {{count}} 个文件",
-    "fileSessionOnly": "文件内容仅保留在当前页面会话中。",
     "storageError": "浏览器未能保存工作区，请检查 localStorage 权限或可用空间。",
     "indexedDbError": "浏览器未能保存或恢复分析结果，请检查 IndexedDB 权限或可用空间。"
   }

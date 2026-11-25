@@ -230,7 +230,7 @@ export interface AnalysisDiagnostic {
   sourceId: string;
   packetIndex?: number;
   byteOffset?: number;
-  /** Stable English fallback and developer-facing detail; the UI localizes known codes. */
+  /** Stable English fallback and developer-facing detail; console output localizes known codes. */
   message: string;
 }
 

@@ -291,7 +291,7 @@ function App() {
     if (reattached > 0) messages.push(t('notifications.reattached', { count: reattached }));
     setNotice({
       type: 'success',
-      message: `${messages.join('; ')}. ${t('notifications.fileSessionOnly')}`,
+      message: messages.join('; '),
     });
   }
 
@@ -344,13 +344,8 @@ function App() {
           },
         };
       });
-      const warningCount = result.diagnostics.filter((item) => item.severity !== 'info').length;
-      const message = isDemo
-        ? t('notifications.demoRefreshed')
-        : warningCount > 0
-          ? t('notifications.analysisReadyWithWarnings', { count: warningCount })
-          : t('notifications.analysisReady');
-      setNotice({ type: warningCount > 0 ? 'warning' : 'success', message });
+      const message = isDemo ? t('notifications.demoRefreshed') : t('notifications.analysisReady');
+      setNotice({ type: 'success', message });
     } catch (error) {
       let message = error instanceof Error ? error.message : String(error);
       if (error instanceof FileContentUnavailableError) {
@@ -733,73 +728,69 @@ function Workspace({ project, selection, storageError, onAnalyze, onClose, onSel
 function AnalysisDiagnostics({ project }: { project: Project }) {
   const { t } = useTranslation();
   const diagnostics = project.analysis.result?.diagnostics ?? [];
-  if (diagnostics.length === 0) return null;
+  const lastLoggedDiagnostics = useRef<AnalysisDiagnostic[] | null>(null);
 
-  function localize(diagnostic: AnalysisDiagnostic): string {
-    switch (diagnostic.code) {
-      case 'capture.truncated': return t('diagnostics.captureTruncated');
-      case 'capture.invalid': return t('diagnostics.captureInvalid');
-      case 'capture.unsupported': return t('diagnostics.captureUnsupported');
-      case 'packet.unsupportedLink': return t('diagnostics.unsupportedLink');
-      case 'packet.unsupportedNetwork': return t('diagnostics.unsupportedNetwork');
-      case 'packet.unsupportedTransport': return t('diagnostics.unsupportedTransport');
-      case 'packet.truncated': return t('diagnostics.packetTruncated');
-      case 'packet.invalid': return t('diagnostics.packetInvalid');
-      case 'packet.fragmented': return t('diagnostics.packetFragmented');
-      case 'sip.invalid': return t('diagnostics.sipInvalid');
-      case 'sip.missingCallId': return t('diagnostics.sipMissingCallId');
-      case 'sip.invalidContentLength': return t('diagnostics.sipInvalidContentLength');
-      case 'sip.truncatedBody': return t('diagnostics.sipTruncatedBody');
-      case 'sip.trailingData': return t('diagnostics.sipTrailingData');
-      case 'rtp.invalid': return t('diagnostics.rtpInvalid');
-      case 'rtp.lowConfidence': return t('diagnostics.rtpLowConfidence');
-      case 'tcp.gap': return t('diagnostics.tcpGap');
-      case 'tcp.incompleteMessage': return t('diagnostics.tcpIncompleteMessage');
-      case 'tcp.overlapConflict': return t('diagnostics.tcpOverlapConflict');
-      case 'tcp.streamTooLarge': return t('diagnostics.tcpStreamTooLarge');
-      case 'h323.ras.invalid': return t('diagnostics.h323RasInvalid');
-      case 'h323.h225.tpktIncomplete': return t('diagnostics.h323H225TpktIncomplete');
-      case 'h323.h225.tpktInvalid': return t('diagnostics.h323H225TpktInvalid');
-      case 'h323.h225.invalid': return t('diagnostics.h323H225Invalid');
-      case 'h323.h245.tpktIncomplete': return t('diagnostics.h323H245TpktIncomplete');
-      case 'h323.h245.tpktInvalid': return t('diagnostics.h323H245TpktInvalid');
-      case 'h323.h245.invalid': return t('diagnostics.h323H245Invalid');
-      case 'h323.h245.tunnelInvalid': return t('diagnostics.h323H245TunnelInvalid');
-      case 'h323.eventsTooLarge': return t('diagnostics.h323EventsTooLarge');
-      case 'media.eventsTooLarge': return t('diagnostics.mediaEventsTooLarge');
-      case 'rtcp.truncated': return t('diagnostics.rtcpTruncated');
-      case 'rtcp.invalidType': return t('diagnostics.rtcpInvalidType');
-      case 'rtcp.invalidLength': return t('diagnostics.rtcpInvalidLength');
-      case 'diagnostics.overflow': return t('diagnostics.overflow');
-      default: return diagnostic.message;
+  useEffect(() => {
+    if (diagnostics.length === 0 || lastLoggedDiagnostics.current === diagnostics) return;
+    lastLoggedDiagnostics.current = diagnostics;
+
+    function localize(diagnostic: AnalysisDiagnostic): string {
+      switch (diagnostic.code) {
+        case 'capture.truncated': return t('diagnostics.captureTruncated');
+        case 'capture.invalid': return t('diagnostics.captureInvalid');
+        case 'capture.unsupported': return t('diagnostics.captureUnsupported');
+        case 'packet.unsupportedLink': return t('diagnostics.unsupportedLink');
+        case 'packet.unsupportedNetwork': return t('diagnostics.unsupportedNetwork');
+        case 'packet.unsupportedTransport': return t('diagnostics.unsupportedTransport');
+        case 'packet.truncated': return t('diagnostics.packetTruncated');
+        case 'packet.invalid': return t('diagnostics.packetInvalid');
+        case 'packet.fragmented': return t('diagnostics.packetFragmented');
+        case 'sip.invalid': return t('diagnostics.sipInvalid');
+        case 'sip.missingCallId': return t('diagnostics.sipMissingCallId');
+        case 'sip.invalidContentLength': return t('diagnostics.sipInvalidContentLength');
+        case 'sip.truncatedBody': return t('diagnostics.sipTruncatedBody');
+        case 'sip.trailingData': return t('diagnostics.sipTrailingData');
+        case 'rtp.invalid': return t('diagnostics.rtpInvalid');
+        case 'rtp.lowConfidence': return t('diagnostics.rtpLowConfidence');
+        case 'tcp.gap': return t('diagnostics.tcpGap');
+        case 'tcp.incompleteMessage': return t('diagnostics.tcpIncompleteMessage');
+        case 'tcp.overlapConflict': return t('diagnostics.tcpOverlapConflict');
+        case 'tcp.streamTooLarge': return t('diagnostics.tcpStreamTooLarge');
+        case 'h323.ras.invalid': return t('diagnostics.h323RasInvalid');
+        case 'h323.h225.tpktIncomplete': return t('diagnostics.h323H225TpktIncomplete');
+        case 'h323.h225.tpktInvalid': return t('diagnostics.h323H225TpktInvalid');
+        case 'h323.h225.invalid': return t('diagnostics.h323H225Invalid');
+        case 'h323.h245.tpktIncomplete': return t('diagnostics.h323H245TpktIncomplete');
+        case 'h323.h245.tpktInvalid': return t('diagnostics.h323H245TpktInvalid');
+        case 'h323.h245.invalid': return t('diagnostics.h323H245Invalid');
+        case 'h323.h245.tunnelInvalid': return t('diagnostics.h323H245TunnelInvalid');
+        case 'h323.eventsTooLarge': return t('diagnostics.h323EventsTooLarge');
+        case 'media.eventsTooLarge': return t('diagnostics.mediaEventsTooLarge');
+        case 'rtcp.truncated': return t('diagnostics.rtcpTruncated');
+        case 'rtcp.invalidType': return t('diagnostics.rtcpInvalidType');
+        case 'rtcp.invalidLength': return t('diagnostics.rtcpInvalidLength');
+        case 'diagnostics.overflow': return t('diagnostics.overflow');
+        default: return diagnostic.message;
+      }
     }
-  }
 
-  const severity = diagnostics.some((item) => item.severity === 'error')
-    ? 'error' as const
-    : diagnostics.some((item) => item.severity === 'warning') ? 'warning' as const : 'info' as const;
-  return (
-    <Alert severity={severity} className="analysis-alert">
-      <Typography component="strong">{t('analysis.diagnosticsTitle', { count: diagnostics.length })}</Typography>
-      <Box component="ul" sx={{ mb: 0, pl: 2.5 }}>
-        {diagnostics.slice(0, 12).map((diagnostic, index) => {
-          const sourceName = project.sources.find((source) => source.id === diagnostic.sourceId)?.name ?? diagnostic.sourceId;
-          const context = [
-            sourceName,
-            diagnostic.packetIndex === undefined ? null : t('analysis.packetNumber', { number: diagnostic.packetIndex + 1 }),
-            diagnostic.byteOffset === undefined ? null : t('analysis.byteOffset', { offset: diagnostic.byteOffset }),
-          ].filter(Boolean).join(' · ');
-          return (
-            <Box component="li" key={`${diagnostic.code}-${diagnostic.sourceId}-${diagnostic.packetIndex ?? 'file'}-${index}`} sx={{ mt: 0.5 }}>
-              <Typography component="span">{localize(diagnostic)}</Typography>
-              <Typography component="small" sx={{ display: 'block' }}>{context}</Typography>
-            </Box>
-          );
-        })}
-      </Box>
-      {diagnostics.length > 12 && <Typography component="small">{t('analysis.moreDiagnostics', { count: diagnostics.length - 12 })}</Typography>}
-    </Alert>
-  );
+    console.groupCollapsed(t('analysis.diagnosticsTitle', { count: diagnostics.length }));
+    for (const diagnostic of diagnostics) {
+      const sourceName = project.sources.find((source) => source.id === diagnostic.sourceId)?.name ?? diagnostic.sourceId;
+      const context = [
+        sourceName,
+        diagnostic.packetIndex === undefined ? null : t('analysis.packetNumber', { number: diagnostic.packetIndex + 1 }),
+        diagnostic.byteOffset === undefined ? null : t('analysis.byteOffset', { offset: diagnostic.byteOffset }),
+      ].filter(Boolean).join(' · ');
+      const output = `[${diagnostic.code}] ${localize(diagnostic)}\n${context}`;
+      if (diagnostic.severity === 'error') console.error(output, diagnostic);
+      else if (diagnostic.severity === 'warning') console.warn(output, diagnostic);
+      else console.info(output, diagnostic);
+    }
+    console.groupEnd();
+  }, [diagnostics, project.sources, t]);
+
+  return null;
 }
 
 interface ViewHeaderProps {

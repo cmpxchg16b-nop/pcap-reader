@@ -25,7 +25,6 @@ import {
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import DataObjectIcon from '@mui/icons-material/DataObject';
-import InfoIcon from '@mui/icons-material/Info';
 import NetworkCheckIcon from '@mui/icons-material/NetworkCheck';
 import { useTranslation } from 'react-i18next';
 import type {
@@ -138,9 +137,6 @@ export default function H323Overview({ result, sources, selectedEventId, onSelec
       </Paper>
 
       {incomplete && <Alert severity="warning" sx={{ mb: 2 }}>{t('h323.coverageIncomplete')}</Alert>}
-      {layer === 'rtp-rtcp' && (
-        <Alert severity="info" icon={<InfoIcon />} sx={{ mb: 2 }}>{t('h323.projectMedia')}</Alert>
-      )}
 
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.2} sx={{ mb: 2 }}>
         <TextField select size="small" label={t('h323.filters.messageType')} value={messageType} onChange={(event) => setMessageType(event.target.value)} sx={{ minWidth: 220 }}>
@@ -331,7 +327,6 @@ function EvidenceDialog({ event, onClose, sourceName }: {
                 <Typography component="h2" variant="h6">{t('h323.evidence.attributes')}</Typography>
                 <Box component="pre" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: 420, overflow: 'auto' }}>{JSON.stringify(event.attributes, null, 2)}</Box>
               </Box>
-              <Alert severity="info">{t('h323.rawBytesUnavailable')}</Alert>
             </Stack>
           </DialogContent>
         </>
