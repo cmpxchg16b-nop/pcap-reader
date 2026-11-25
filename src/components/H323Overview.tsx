@@ -36,6 +36,7 @@ import type {
   VoIPAnalyzeResult,
 } from '../analyzers/types';
 import { fiveTupleKey } from '../analyzers/types';
+import JsonTree from './JsonTree';
 
 const LAYERS: ProtocolLayer[] = ['ras', 'h225', 'h245', 'rtp-rtcp'];
 const DECODE_STATUSES = ['decoded', 'partial', 'unsupported'] as const;
@@ -321,11 +322,11 @@ function EvidenceDialog({ event, onClose, sourceName }: {
 
               <Box component="section">
                 <Typography component="h2" variant="h6">{t('h323.evidence.correlation')}</Typography>
-                <Box component="pre" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{JSON.stringify(event.correlationHints, null, 2)}</Box>
+                <JsonTree key={`${event.id}-correlation`} value={event.correlationHints} />
               </Box>
               <Box component="section">
                 <Typography component="h2" variant="h6">{t('h323.evidence.attributes')}</Typography>
-                <Box component="pre" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: 420, overflow: 'auto' }}>{JSON.stringify(event.attributes, null, 2)}</Box>
+                <JsonTree key={`${event.id}-attributes`} value={event.attributes} />
               </Box>
             </Stack>
           </DialogContent>

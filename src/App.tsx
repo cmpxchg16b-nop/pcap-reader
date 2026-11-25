@@ -711,12 +711,17 @@ function Workspace({ project, selection, storageError, onAnalyze, onClose, onSel
               label={t('workspace.dataSources')}
               count={project.sources.length}
               icon={<StorageIcon fontSize="small" />}
-              selected={selection.section === 'sources'}
+              selected={selection.section === 'sources' && selection.itemId !== 'files'}
               expanded={expandedNavNodes.sources}
               onToggle={() => toggleNavNode('sources')}
               onSelect={() => onSelect('sources')}
             >
-              <ListItemButton className="nav-item nav-level-1" onClick={() => onSelect('sources')} data-testid="nav-files">
+              <ListItemButton
+                className="nav-item nav-level-1"
+                selected={selection.section === 'sources' && selection.itemId === 'files'}
+                onClick={() => onSelect('sources', 'files')}
+                data-testid="nav-files"
+              >
                 <InsertDriveFileIcon fontSize="small" /><Typography component="span">{t('workspace.files')}</Typography><Typography component="small">{project.sources.length}</Typography>
               </ListItemButton>
             </NavBranch>
