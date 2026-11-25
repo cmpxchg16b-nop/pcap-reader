@@ -1,11 +1,14 @@
 import { fiveTupleKey } from '../analyzers/types';
-import type { PacketReference, RtpFlow } from '../analyzers/types';
+import type { MediaPacketEvent, PacketReference, RtpFlow } from '../analyzers/types';
 import type { DiagnosticCollector } from './diagnostics';
 import { comparePackets, packetTimestamp } from './types';
 import type { UdpDatagram } from './types';
 
+const MAX_RTP_EVENTS = 200_000;
+
 interface RtpHeader {
   payloadType: number;
+  marker: boolean;
   sequence: number;
   timestamp: number;
   ssrc: number;
@@ -15,6 +18,12 @@ interface RtpHeader {
 interface RtpCandidate {
   datagram: UdpDatagram;
   header: RtpHeader;
+}
+
+export interface RtpPacketAnalysis {
+  flows: RtpFlow[];
+  events: MediaPacketEvent[];
+  complete: boolean;
 }
 
 function u32(bytes: Uint8Array, offset: number): number {
@@ -53,6 +62,7 @@ function parseRtpHeader(payload: Uint8Array): { header?: RtpHeader; error?: stri
   return {
     header: {
       payloadType: payload[1] & 0x7f,
+      marker: (payload[1] & 0x80) !== 0,
       sequence: (payload[2] << 8) | payload[3],
       timestamp: u32(payload, 4),
       ssrc: u32(payload, 8),
@@ -82,7 +92,7 @@ function packetReference(candidate: RtpCandidate): PacketReference {
   };
 }
 
-export function extractRtpFlows(datagrams: UdpDatagram[], diagnostics: DiagnosticCollector): RtpFlow[] {
+export function extractRtpPacketAnalysis(datagrams: UdpDatagram[], diagnostics: DiagnosticCollector): RtpPacketAnalysis {
   const groups = new Map<string, RtpCandidate[]>();
   for (const datagram of datagrams) {
     const parsed = parseRtpHeader(datagram.payload);
@@ -117,14 +127,63 @@ export function extractRtpFlows(datagrams: UdpDatagram[], diagnostics: Diagnosti
   accepted.sort((left, right) => comparePackets(left.datagram, right.datagram));
 
   const flows = new Map<string, { candidates: RtpCandidate[]; tuple: UdpDatagram['fiveTuple'] }>();
+  const events: MediaPacketEvent[] = [];
+  let complete = true;
+  let limitDiagnosed = false;
   for (const candidate of accepted) {
-    const key = fiveTupleKey(candidate.datagram.fiveTuple);
-    const flow = flows.get(key) ?? { candidates: [], tuple: candidate.datagram.fiveTuple };
+    const datagram = candidate.datagram;
+    const key = fiveTupleKey(datagram.fiveTuple);
+    const flow = flows.get(key) ?? { candidates: [], tuple: datagram.fiveTuple };
     flow.candidates.push(candidate);
     flows.set(key, flow);
+    const source = sourceIdentifier(candidate.header.ssrc);
+    if (events.length < MAX_RTP_EVENTS) {
+      events.push({
+        id: `media:rtp:${datagram.sourceId}:${datagram.packetIndex}`,
+        layer: 'rtp-rtcp',
+        protocol: 'RTP',
+        messageType: 'RTP',
+        timestamp: packetTimestamp(datagram.timestamp),
+        transport: datagram.fiveTuple,
+        summary: `RTP · PT ${candidate.header.payloadType} · Seq ${candidate.header.sequence} · ${source}`,
+        decodeStatus: 'decoded',
+        evidence: { packetReferences: [packetReference(candidate)], encapsulation: 'udp' },
+        attributes: {
+          payloadType: candidate.header.payloadType,
+          marker: candidate.header.marker,
+          sequenceNumber: candidate.header.sequence,
+          rtpTimestamp: candidate.header.timestamp,
+          ssrc: source,
+          csrcs: candidate.header.csrcs.map(sourceIdentifier),
+          packetLength: datagram.payload.length,
+        },
+        correlationHints: {
+          flowKey: key,
+          payloadType: candidate.header.payloadType,
+          sequenceNumber: candidate.header.sequence,
+          rtpTimestamp: candidate.header.timestamp,
+          ssrc: source,
+          callAssociation: 'unknown',
+        },
+        order: {
+          timestamp: datagram.timestamp,
+          sourceOrder: datagram.sourceOrder,
+          packetIndex: datagram.packetIndex,
+          byteOffset: datagram.byteOffset,
+          streamOffset: 0,
+          nestedIndex: 0,
+        },
+      });
+    } else {
+      complete = false;
+      if (!limitDiagnosed) {
+        diagnostics.warning(datagram.sourceId, 'media.eventsTooLarge', `Media event output reached the ${MAX_RTP_EVENTS}-event RTP safety limit.`, datagram.packetIndex, datagram.byteOffset);
+        limitDiagnosed = true;
+      }
+    }
   }
 
-  return Array.from(flows.entries()).map(([key, flow]) => {
+  const flowResults = Array.from(flows.entries()).map(([key, flow]) => {
     const payloadTypes = new Set<number>();
     const ssrcs = new Set<number>();
     const csrcs = new Set<number>();
@@ -154,4 +213,9 @@ export function extractRtpFlows(datagrams: UdpDatagram[], diagnostics: Diagnosti
       },
     } satisfies RtpFlow;
   });
+  return { flows: flowResults, events, complete };
+}
+
+export function extractRtpFlows(datagrams: UdpDatagram[], diagnostics: DiagnosticCollector): RtpFlow[] {
+  return extractRtpPacketAnalysis(datagrams, diagnostics).flows;
 }

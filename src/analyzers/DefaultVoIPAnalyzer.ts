@@ -147,8 +147,10 @@ const STATIC_RESULT: VoIPAnalyzeResult = {
         },
       ],
     },
+    h323: { events: [] },
   },
   diagnostics: [],
+  coverage: { h323EventsComplete: true, mediaPacketEventsComplete: true },
   media: {
     rtpFlows: [
       {
@@ -170,6 +172,7 @@ const STATIC_RESULT: VoIPAnalyzeResult = {
         ssrcs: ['0x02B7D91A'], csrcs: [],
       },
     ],
+    packetEvents: [],
   },
 };
 

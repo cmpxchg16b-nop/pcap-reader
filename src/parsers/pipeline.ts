@@ -1,15 +1,18 @@
 import { initialAnalysisProgress } from '../analyzers/progress';
 import type { AnalysisProgress, AnalysisProgressListener } from '../analyzers/progress';
-import { FileContentUnavailableError, FileDataSource } from '../analyzers/types';
+import { compareProtocolEvents, FileContentUnavailableError, FileDataSource } from '../analyzers/types';
 import type { DataSource, VoIPAnalyzeResult } from '../analyzers/types';
 import { DiagnosticCollector } from './diagnostics';
 import { CaptureParseError } from './errors';
+import { extractH323Events } from './h323';
 import { decodeTransportPacket } from './packets';
 import { isPcap, readPcap } from './pcap';
 import { isPcapng, readPcapng } from './pcapng';
-import { extractRtpFlows } from './rtp';
+import { extractRtcpEvents } from './rtcp';
+import { extractRtpPacketAnalysis } from './rtp';
 import { extractSipCalls } from './sip';
-import { extractTcpSipInputs } from './tcp';
+import { reassembleTcpStreams } from './tcp-reassembly';
+import { extractTcpSipInputsFromStreams } from './tcp';
 import { comparePackets, isTcpSegment, isUdpDatagram } from './types';
 import type { PacketRecord, SipInput, TcpSegment, UdpDatagram } from './types';
 
@@ -77,23 +80,31 @@ export async function analyzeCaptureSources(
 
   progress.phase = 'signalling';
   emit();
-  const tcpSipInputs = extractTcpSipInputs(tcpSegments, diagnostics);
+  const tcpStreams = reassembleTcpStreams(tcpSegments, diagnostics);
+  const tcpSipInputs = extractTcpSipInputsFromStreams(tcpStreams, diagnostics);
   const sipInputs: SipInput[] = [...datagrams, ...tcpSipInputs];
   const calls = extractSipCalls(sipInputs, diagnostics);
+  const h323 = extractH323Events(datagrams, tcpStreams, diagnostics);
   progress.calls = calls.length;
   emit();
 
   progress.phase = 'media';
   emit();
-  const rtpFlows = extractRtpFlows(datagrams, diagnostics);
-  progress.flows = rtpFlows.length;
+  const rtp = extractRtpPacketAnalysis(datagrams, diagnostics);
+  const rtcp = extractRtcpEvents(datagrams, diagnostics);
+  const packetEvents = [...rtp.events, ...rtcp.events].sort(compareProtocolEvents);
+  progress.flows = rtp.flows.length;
   progress.phase = 'complete';
   emit();
   return {
     sourceIds: dataSources.map((source) => source.id),
     synthetic: false,
-    signalling: { sip: { calls } },
-    media: { rtpFlows },
+    signalling: { sip: { calls }, h323: { events: h323.events } },
+    media: { rtpFlows: rtp.flows, packetEvents },
     diagnostics: diagnostics.finish(),
+    coverage: {
+      h323EventsComplete: h323.complete,
+      mediaPacketEventsComplete: rtp.complete && rtcp.complete,
+    },
   };
 }

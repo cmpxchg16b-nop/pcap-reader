@@ -80,7 +80,11 @@ function parseInterfaceOptions(
 }
 
 function interfaceTimestamp(raw: bigint, description: InterfaceDescription): number {
-  const denominator = BigInt(description.resolutionBase) ** BigInt(description.resolutionExponent);
+  // Avoid BigInt exponentiation: browser downlevel transforms can rewrite ** to Math.pow,
+  // which rejects BigInt operands. The pcapng option limits the exponent to 0..127.
+  let denominator = 1n;
+  const base = BigInt(description.resolutionBase);
+  for (let index = 0; index < description.resolutionExponent; index += 1) denominator *= base;
   const numerator = raw * 1000n;
   const wholeMilliseconds = numerator / denominator;
   const remainder = numerator % denominator;

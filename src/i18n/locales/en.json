@@ -102,8 +102,8 @@
     "blockingDescription": "The workspace is locked until packet analysis and result persistence finish.",
     "phaseReading": "Reading files and capture records",
     "phaseDecoding": "Decoding network packets",
-    "phaseSignalling": "Reassembling and analyzing SIP signaling",
-    "phaseMedia": "Analyzing RTP media metadata",
+    "phaseSignalling": "Reassembling and analyzing SIP and H.323 signaling",
+    "phaseMedia": "Analyzing RTP and RTCP packet events",
     "phaseSaving": "Saving the analysis result to IndexedDB",
     "phaseComplete": "Analysis complete",
     "filesCompleted": "Files completed",
@@ -134,6 +134,19 @@
     "tcpIncompleteMessage": "The capture ended with an incomplete TCP SIP message; only preceding complete messages were retained.",
     "tcpOverlapConflict": "Retransmitted or overlapping TCP bytes conflict; the ambiguous suffix was not parsed.",
     "tcpStreamTooLarge": "A directional TCP stream exceeded the 16 MiB safety limit and was not reassembled.",
+    "h323RasInvalid": "The RAS candidate failed H.225.0 aligned-PER structural validation.",
+    "h323H225TpktIncomplete": "The H.225 TCP stream ended with an incomplete TPKT; later boundaries were not guessed.",
+    "h323H225TpktInvalid": "The H.225 TPKT version, reserved byte, or declared length is invalid.",
+    "h323H225Invalid": "H.225/Q.931 or H.323-UU-PDU decoding failed; the message was excluded from normal statistics.",
+    "h323H245TpktIncomplete": "The independent H.245 channel ended with an incomplete TPKT.",
+    "h323H245TpktInvalid": "The independent H.245 channel has an invalid TPKT version, reserved byte, or length.",
+    "h323H245Invalid": "Aligned-PER decoding failed for an independent H.245 PDU.",
+    "h323H245TunnelInvalid": "Could not decode an H.245 PDU encapsulated in h245Control.",
+    "h323EventsTooLarge": "The H.323 event safety limit was reached; later events were omitted and this result is incomplete.",
+    "mediaEventsTooLarge": "The media packet-event safety limit was reached; later events were omitted and this result is incomplete.",
+    "rtcpTruncated": "An RTCP compound packet ends inside a submessage header.",
+    "rtcpInvalidType": "The RTCP version or packet type is invalid.",
+    "rtcpInvalidLength": "An RTCP submessage length is inconsistent with its count or datagram boundary.",
     "overflow": "The diagnostic limit was reached; later diagnostics were omitted."
   },
   "sources": {
@@ -189,6 +202,73 @@
     "footnote": "Total size includes complete RTP headers, extensions, and padding. PT corrections and signaling association remain future work.",
     "emptyTitle": "No RTP media flows recognized",
     "emptyDescription": "Add files and click Analyze. Candidates require structural and continuity checks; no recognition does not prove that media is absent."
+  },
+  "h323": {
+    "title": "H.323 layered statistics",
+    "description": "Inspect real protocol events across RAS, H.225/Q.931, H.245, and RTP/RTCP. Business call state machines are outside this phase.",
+    "layers": {
+      "ras": "RAS",
+      "h225": "H.225/Q.931",
+      "h245": "H.245",
+      "rtp-rtcp": "RTP/RTCP"
+    },
+    "layerSummary": "Message type counts",
+    "timeRange": "Time range: {{range}}",
+    "noMessages": "No messages were recognized in this layer.",
+    "coverageIncomplete": "The event safety limit was reached; results in this layer are incomplete.",
+    "projectMedia": "Media is project-level evidence and has not been associated with a specific H.323 call.",
+    "filters": {
+      "messageType": "Message type",
+      "source": "Data source",
+      "status": "Decode status",
+      "address": "Filter by address or summary",
+      "all": "All"
+    },
+    "status": {
+      "decoded": "Decoded",
+      "partial": "Partial",
+      "unsupported": "Unsupported"
+    },
+    "packetTimeline": "Packet timeline",
+    "flowStats": "Flow statistics",
+    "columns": {
+      "time": "Time",
+      "type": "Message type",
+      "source": "Source",
+      "destination": "Destination",
+      "summary": "Summary",
+      "status": "Status",
+      "evidence": "Evidence"
+    },
+    "openEvidence": "Details",
+    "noMatchingMessages": "No messages match the current filters. Underlying results and statistics are unchanged.",
+    "rowsPerPage": "Rows per page",
+    "displayedRows": "{{from}}–{{to}} of {{count}}",
+    "flowColumns": {
+      "tuple": "Directional five-tuple",
+      "packets": "Packets",
+      "bytes": "Complete packet bytes",
+      "firstLast": "First/last packet evidence",
+      "association": "Association"
+    },
+    "unassociated": "Project-level / unassociated",
+    "noFlows": "No RTP flows met the continuity requirements.",
+    "evidenceTitle": "{{type}} · Evidence details",
+    "evidence": {
+      "timestamp": "Full capture timestamp",
+      "transport": "Directional five-tuple",
+      "streamKey": "TCP stream key",
+      "streamOffset": "Stream offset",
+      "streamLength": "Message/submessage length",
+      "fieldPath": "Encapsulation field path",
+      "packetReferences": "Contributing packets and original positions",
+      "source": "Data source",
+      "frame": "Displayed frame number (one-based)",
+      "byteOffset": "Absolute frame byte offset",
+      "correlation": "Correlation hints (not business conclusions)",
+      "attributes": "Decoded fields"
+    },
+    "rawBytesUnavailable": "This phase provides structured fields and original-position references, not a Wireshark-style raw-byte browser. Reselect data sources after a refresh if file bytes must be read again."
   },
   "notifications": {
     "nameRequired": "Enter a project name.",

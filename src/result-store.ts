@@ -1,3 +1,4 @@
+import { withAnalysisResultDefaults } from './analyzers/types';
 import type { VoIPAnalyzeResult } from './analyzers/types';
 
 const DATABASE_NAME = 'pcap-reader.analysis-results';
@@ -49,7 +50,10 @@ export async function loadAnalysisResult(projectId: string): Promise<VoIPAnalyze
   return new Promise<VoIPAnalyzeResult | null>((resolve, reject) => {
     const transaction = database.transaction(RESULT_STORE, 'readonly');
     const request = transaction.objectStore(RESULT_STORE).get(projectId);
-    request.onsuccess = () => resolve((request.result as VoIPAnalyzeResult | undefined) ?? null);
+    request.onsuccess = () => {
+      const saved = request.result as VoIPAnalyzeResult | undefined;
+      resolve(saved ? withAnalysisResultDefaults(saved) : null);
+    };
     request.onerror = () => reject(request.error ?? new Error('Could not read the saved analysis result.'));
   });
 }

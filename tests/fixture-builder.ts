@@ -218,10 +218,13 @@ export function secondaryRtpPackets(): FixturePacket[] {
 }
 
 export function allCallPackets(): FixturePacket[] {
-  const rtcp = Buffer.alloc(12);
+  const rtcp = Buffer.alloc(28);
   rtcp[0] = 0x80;
   rtcp[1] = 200;
-  rtcp.writeUInt16BE(2, 2);
+  rtcp.writeUInt16BE(6, 2);
+  rtcp.writeUInt32BE(primarySsrc, 4);
+  rtcp.writeUInt32BE(3, 20);
+  rtcp.writeUInt32BE(64, 24);
   return [
     ...sipPackets(),
     ...primaryRtpPackets(),

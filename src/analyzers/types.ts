@@ -128,6 +128,7 @@ export interface SipSignallingAnalyzeResult {
 
 export interface SignallingAnalyzeResult {
   sip: SipSignallingAnalyzeResult;
+  h323: { events: H323SignallingEvent[] };
 }
 
 export interface PacketReference {
@@ -135,6 +136,58 @@ export interface PacketReference {
   packetIndex: number;
   byteOffset: number;
   timestamp: string;
+}
+
+export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
+export type ProtocolLayer = 'ras' | 'h225' | 'h245' | 'rtp-rtcp';
+export type DecodeStatus = 'decoded' | 'partial' | 'unsupported';
+export type EvidenceEncapsulation = 'udp' | 'tpkt-tcp' | 'h225-h245Control' | 'rtcp-compound';
+
+export interface EvidenceRef {
+  packetReferences: PacketReference[];
+  encapsulation: EvidenceEncapsulation;
+  streamKey?: string;
+  streamOffset?: number;
+  streamLength?: number;
+  fieldPath?: string;
+  nestedIndex?: number;
+}
+
+export interface ProtocolEventOrder {
+  timestamp: number;
+  sourceOrder: number;
+  packetIndex: number;
+  byteOffset: number;
+  streamOffset: number;
+  nestedIndex: number;
+}
+
+export interface ProtocolEvent {
+  id: string;
+  layer: ProtocolLayer;
+  protocol: 'H.225.0 RAS' | 'H.225.0' | 'H.245' | 'RTP' | 'RTCP';
+  messageType: string;
+  timestamp: string;
+  transport: FiveTuple;
+  summary: string;
+  decodeStatus: DecodeStatus;
+  evidence: EvidenceRef;
+  attributes: Record<string, JsonValue>;
+  correlationHints: Record<string, JsonValue>;
+  order: ProtocolEventOrder;
+}
+
+export type H323SignallingEvent = ProtocolEvent & { layer: 'ras' | 'h225' | 'h245' };
+export type MediaPacketEvent = ProtocolEvent & { layer: 'rtp-rtcp'; protocol: 'RTP' | 'RTCP' };
+
+export function compareProtocolEvents(left: ProtocolEvent, right: ProtocolEvent): number {
+  return left.order.timestamp - right.order.timestamp
+    || left.order.sourceOrder - right.order.sourceOrder
+    || left.order.packetIndex - right.order.packetIndex
+    || left.order.byteOffset - right.order.byteOffset
+    || left.order.streamOffset - right.order.streamOffset
+    || left.order.nestedIndex - right.order.nestedIndex
+    || left.id.localeCompare(right.id);
 }
 
 export interface RtpRecognition {
@@ -161,6 +214,12 @@ export interface RtpFlow {
 
 export interface MediaAnalyzeResult {
   rtpFlows: RtpFlow[];
+  packetEvents: MediaPacketEvent[];
+}
+
+export interface AnalysisCoverage {
+  h323EventsComplete: boolean;
+  mediaPacketEventsComplete: boolean;
 }
 
 export type DiagnosticSeverity = 'info' | 'warning' | 'error';
@@ -184,4 +243,24 @@ export type VoIPAnalyzeResult = {
   media: MediaAnalyzeResult;
   /** Non-fatal, source- and packet-addressable diagnostics. */
   diagnostics: AnalysisDiagnostic[];
+  coverage: AnalysisCoverage;
 };
+
+/** Restore defaults at the persistence boundary; old saved results remain readable. */
+export function withAnalysisResultDefaults(result: VoIPAnalyzeResult): VoIPAnalyzeResult {
+  return {
+    ...result,
+    signalling: {
+      ...result.signalling,
+      sip: result.signalling?.sip ?? { calls: [] },
+      h323: result.signalling?.h323 ?? { events: [] },
+    },
+    media: {
+      ...result.media,
+      rtpFlows: result.media?.rtpFlows ?? [],
+      packetEvents: result.media?.packetEvents ?? [],
+    },
+    diagnostics: result.diagnostics ?? [],
+    coverage: result.coverage ?? { h323EventsComplete: true, mediaPacketEventsComplete: true },
+  };
+}

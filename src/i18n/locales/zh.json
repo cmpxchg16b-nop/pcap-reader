@@ -102,8 +102,8 @@
     "blockingDescription": "分析期间界面已锁定，请等待文件解析和结果保存完成。",
     "phaseReading": "正在读取文件与抓包记录",
     "phaseDecoding": "正在解码网络包",
-    "phaseSignalling": "正在重组并分析 SIP 信令",
-    "phaseMedia": "正在分析 RTP 媒体元信息",
+    "phaseSignalling": "正在重组并分析 SIP 与 H.323 信令",
+    "phaseMedia": "正在分析 RTP／RTCP 媒体事件",
     "phaseSaving": "正在保存分析结果到 IndexedDB",
     "phaseComplete": "分析完成",
     "filesCompleted": "已完成文件",
@@ -134,6 +134,19 @@
     "tcpIncompleteMessage": "TCP 抓包结束时 SIP 消息仍不完整，仅保留此前完整的消息。",
     "tcpOverlapConflict": "TCP 重传或重叠字节内容冲突，无法确认的后续内容未解析。",
     "tcpStreamTooLarge": "单向 TCP 流超过 16 MiB 安全上限，未执行重组。",
+    "h323RasInvalid": "RAS 候选未通过 H.225.0 aligned PER 结构校验。",
+    "h323H225TpktIncomplete": "H.225 TCP 字节流以不完整的 TPKT 结束，未猜测后续边界。",
+    "h323H225TpktInvalid": "H.225 TPKT 版本、保留字节或声明长度无效。",
+    "h323H225Invalid": "H.225／Q.931 或 H.323-UU-PDU 解码失败，该消息未进入正常统计。",
+    "h323H245TpktIncomplete": "独立 H.245 通道以不完整的 TPKT 结束。",
+    "h323H245TpktInvalid": "独立 H.245 通道的 TPKT 版本、保留字节或长度无效。",
+    "h323H245Invalid": "独立 H.245 PDU 的 aligned PER 解码失败。",
+    "h323H245TunnelInvalid": "h245Control 中封装的 H.245 PDU 解码失败。",
+    "h323EventsTooLarge": "H.323 事件达到安全上限，后续事件已省略；当前结果不完整。",
+    "mediaEventsTooLarge": "媒体包事件达到安全上限，后续事件已省略；当前结果不完整。",
+    "rtcpTruncated": "RTCP compound packet 在子消息头内截断。",
+    "rtcpInvalidType": "RTCP 版本或包类型无效。",
+    "rtcpInvalidLength": "RTCP 子消息长度与计数或数据报边界不一致。",
     "overflow": "诊断数量达到上限，部分后续诊断已省略。"
   },
   "sources": {
@@ -189,6 +202,73 @@
     "footnote": "总大小包含完整 RTP 头、扩展和填充。当前仅展示流级摘要；PT 修正和信令关联将在后续阶段实现。",
     "emptyTitle": "未识别到 RTP 媒体流",
     "emptyDescription": "添加文件后点击“分析”。候选需通过结构与连续性检查，未识别不代表文件中不存在媒体。"
+  },
+  "h323": {
+    "title": "H.323 分层统计",
+    "description": "按 RAS、H.225／Q.931、H.245 和 RTP／RTCP 查看真实协议事件；业务呼叫状态机不在本阶段。",
+    "layers": {
+      "ras": "RAS",
+      "h225": "H.225／Q.931",
+      "h245": "H.245",
+      "rtp-rtcp": "RTP／RTCP"
+    },
+    "layerSummary": "消息类型计数",
+    "timeRange": "时间范围：{{range}}",
+    "noMessages": "当前层未识别到消息。",
+    "coverageIncomplete": "事件数量达到安全上限，当前层结果不完整。",
+    "projectMedia": "媒体为项目级证据，尚未关联到具体 H.323 呼叫。",
+    "filters": {
+      "messageType": "消息类型",
+      "source": "数据源",
+      "status": "解码状态",
+      "address": "地址或摘要筛选",
+      "all": "全部"
+    },
+    "status": {
+      "decoded": "已解码",
+      "partial": "部分解码",
+      "unsupported": "未支持"
+    },
+    "packetTimeline": "包时间线",
+    "flowStats": "流统计",
+    "columns": {
+      "time": "时间",
+      "type": "消息类型",
+      "source": "源地址",
+      "destination": "目的地址",
+      "summary": "摘要",
+      "status": "状态",
+      "evidence": "证据"
+    },
+    "openEvidence": "详情",
+    "noMatchingMessages": "没有符合当前筛选条件的消息；底层结果和统计未被修改。",
+    "rowsPerPage": "每页行数",
+    "displayedRows": "{{from}}–{{to}} / {{count}}",
+    "flowColumns": {
+      "tuple": "有方向五元组",
+      "packets": "包数",
+      "bytes": "完整包字节数",
+      "firstLast": "首末包证据",
+      "association": "关联状态"
+    },
+    "unassociated": "项目级／未关联",
+    "noFlows": "未识别到符合连续性要求的 RTP flow。",
+    "evidenceTitle": "{{type}} · 证据详情",
+    "evidence": {
+      "timestamp": "完整抓包时间戳",
+      "transport": "有方向五元组",
+      "streamKey": "TCP 流标识",
+      "streamOffset": "流内偏移",
+      "streamLength": "消息／子消息长度",
+      "fieldPath": "封装字段路径",
+      "packetReferences": "贡献包与原始位置",
+      "source": "数据源",
+      "frame": "界面帧号（一基）",
+      "byteOffset": "绝对帧字节偏移",
+      "correlation": "关联线索（不等于业务结论）",
+      "attributes": "已解析字段"
+    },
+    "rawBytesUnavailable": "本期提供结构化字段与原始位置定位，不提供 Wireshark 式原始字节浏览；刷新后如需重新读取文件，请重新选择数据源。"
   },
   "notifications": {
     "nameRequired": "请输入项目名称。",

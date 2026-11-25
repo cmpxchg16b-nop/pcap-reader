@@ -1,10 +1,10 @@
 import { createStaticVoIPAnalyzeResult } from './analyzers/DefaultVoIPAnalyzer';
-import { FileDataSource } from './analyzers/types';
+import { FileDataSource, withAnalysisResultDefaults } from './analyzers/types';
 import type { RtpFlow, SipCall, VoIPAnalyzeResult } from './analyzers/types';
 
 export const STORAGE_KEY = 'pcap-reader.workspace.v1';
 
-export type WorkspaceSection = 'sources' | 'sip' | 'media';
+export type WorkspaceSection = 'sources' | 'sip' | 'h323' | 'media';
 export type AnalysisStatus = 'idle' | 'running' | 'succeeded' | 'failed';
 
 export interface AnalysisState {
@@ -128,9 +128,10 @@ export function loadWorkspace(): PersistedWorkspace {
         ? {
             sourceIds: sources.map((source) => source.id),
             synthetic: true,
-            signalling: { sip: { calls: calls ?? [] } },
-            media: { rtpFlows: flows ?? [] },
+            signalling: { sip: { calls: calls ?? [] }, h323: { events: [] } },
+            media: { rtpFlows: flows ?? [], packetEvents: [] },
             diagnostics: [],
+            coverage: { h323EventsComplete: true, mediaPacketEventsComplete: true },
           }
         : null;
       const storedResult = project.analysis.result ?? legacyResult;
@@ -139,7 +140,7 @@ export function loadWorkspace(): PersistedWorkspace {
         sources,
         analysis: {
           ...project.analysis,
-          result: storedResult ? { ...storedResult, diagnostics: storedResult.diagnostics ?? [] } : null,
+          result: storedResult ? withAnalysisResultDefaults(storedResult) : null,
           resultRef: storedResult?.synthetic === false ? 'indexeddb' : project.analysis.resultRef,
         },
       };

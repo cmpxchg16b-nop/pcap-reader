@@ -41,7 +41,7 @@ npm run dev
 
 `npm run dev` 与 `npm start` 等价，默认监听 `127.0.0.1:7100`，也支持 `--host` 和 `--port` 参数，例如 `npm run dev -- --host 0.0.0.0 --port 7100`。其他常用命令：`npm run typecheck` 执行类型检查，`npm test` 执行真实字节解析测试，`npm run build` 通过 Next.js 静态导出生成 `build/` 生产产物。
 
-当前支持项目创建、多文件数据源和本地工作区恢复。普通项目可真实解析 pcap / pcapng（Ethernet + IPv4），展示 SIP over UDP / TCP 的 Call-ID、Headers、SDP、五元组，以及 RTP over UDP 的包数量、完整包大小、PT、SSRC 和 CSRC；真实结果标记 `synthetic: false`，初始演示项目仍明确使用模拟数据。界面支持中文和 English、深色与亮色。
+当前支持项目创建、多文件数据源和本地工作区恢复。普通项目可真实解析 pcap / pcapng（Ethernet + IPv4），展示 SIP over UDP / TCP 的 Call-ID、Headers、SDP、五元组，以及 RTP over UDP 的包数量、完整包大小、PT、SSRC 和 CSRC。H.323-P1 另提供 RAS、H.225／Q.931、H.245、RTP／RTCP 四层事件、类型统计、筛选、分页、Fast Start／Tunneling 证据和原始位置下钻；业务呼叫状态机与媒体到具体呼叫的关联尚未实现。真实结果标记 `synthetic: false`，初始演示项目仍明确使用模拟数据。界面支持中文和 English、深色与亮色。
 
 真实分析在 Web Worker 中执行，模态浮窗实时显示文件、数据包和结果数量，完成结果保存前锁定工作区操作。localStorage 保存元数据和选择状态，真实分析结果保存到 IndexedDB 并在刷新后恢复。
 
@@ -51,7 +51,7 @@ npm run dev
 - 应用使用 `File`、Web Worker、localStorage 和 IndexedDB 等浏览器能力，因此主界面采用客户端渲染并禁用 SSR；pcap 字节不会上传到服务器。
 - `next.config.ts` 使用 `output: 'export'` 和 `distDir: 'build'`，不依赖 Next.js 服务端 API。静态产物需通过 HTTP 服务访问，不能直接用 `file://` 打开，否则 Worker 和静态资源可能受浏览器安全策略限制。
 
-运行 `npm test` 可从真实文件字节验证容器读取、UDP／TCP 协议解析、TCP 乱序与重传重组、跨文件聚合和负向边界；`npm run fixtures:generate` 可重建最小测试夹具。H.323、SIP over TLS / SCTP、IPv6、VLAN、IP 分片重组、信令媒体关联与媒体播放尚未实现。
+运行 `npm test` 可从真实文件字节验证 25 项容器、SIP、H.323、RTP／RTCP、TCP 重组、跨文件、负向和持久化测试；`npm run fixtures:generate` 可重建 15 份最小测试夹具。H.323 业务模型、H.235 解密、SIP over TLS / SCTP、IPv6、VLAN、IP 分片重组、可靠的信令媒体关联与媒体播放尚未实现。
 
 ## Docker 静态部署
 

@@ -11,6 +11,13 @@ import {
   tcpNegativePackets,
   truncatedRecordPcap,
 } from '../tests/fixture-builder';
+import {
+  h323FastStartPackets,
+  h323NegativePackets,
+  h323RasPackets,
+  h323SlowStartPackets,
+  h323TunnelingPackets,
+} from '../tests/h323-fixture-builder';
 
 const output = path.resolve('tests/fixtures');
 mkdirSync(output, { recursive: true });
@@ -26,6 +33,12 @@ const files: Record<string, Buffer> = {
   'sip-tcp.pcap': pcap(sipTcpPackets()),
   'sip-tcp.pcapng': pcapng(sipTcpPackets()),
   'tcp-negative.pcap': pcap(tcpNegativePackets()),
+  'h323-ras.pcap': pcap(h323RasPackets()),
+  'h323-slow-start.pcap': pcap(h323SlowStartPackets()),
+  'h323-slow-start.pcapng': pcapng(h323SlowStartPackets()),
+  'h323-fast-start.pcap': pcap(h323FastStartPackets()),
+  'h323-tunneling.pcap': pcap(h323TunnelingPackets()),
+  'h323-negative.pcap': pcap(h323NegativePackets()),
 };
 for (const [name, bytes] of Object.entries(files)) writeFileSync(path.join(output, name), bytes);
 console.log(`Generated ${Object.keys(files).length} fixtures in ${output}`);

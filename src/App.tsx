@@ -52,6 +52,7 @@ import StorageIcon from '@mui/icons-material/Storage';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
 import { useTranslation } from 'react-i18next';
 import ColorModeToggle from './components/ColorModeToggle';
+import H323Overview from './components/H323Overview';
 import LanguageSwitcher from './components/LanguageSwitcher';
 import i18n, { localeTagFor } from './i18n';
 import { createStaticVoIPAnalyzeResult } from './analyzers/DefaultVoIPAnalyzer';
@@ -109,6 +110,11 @@ function projectCalls(project: Project): SipCall[] {
 
 function projectFlows(project: Project): RtpFlow[] {
   return project.analysis.result?.media.rtpFlows ?? [];
+}
+
+function projectH323EventCount(project: Project): number {
+  return (project.analysis.result?.signalling.h323.events.length ?? 0)
+    + (project.analysis.result?.media.packetEvents.length ?? 0);
 }
 
 function App() {
@@ -628,7 +634,9 @@ function Workspace({ project, selection, storageError, onAnalyze, onClose, onSel
                 ))}
               </List>
             </Box>
-            <Box className="nav-item nav-sub nav-disabled"><NetworkCheckIcon fontSize="small" /><Typography component="span">{t('workspace.h323')}</Typography><Typography component="small">{t('common.later')}</Typography></Box>
+            <ListItemButton className="nav-item nav-sub" selected={selection.section === 'h323'} onClick={() => onSelect('h323')}>
+              <NetworkCheckIcon fontSize="small" /><Typography component="span">{t('workspace.h323')}</Typography><Typography component="small">{projectH323EventCount(project)}</Typography>
+            </ListItemButton>
 
             <ListItemButton className="nav-item nav-section" selected={selection.section === 'media' && !selectedFlow} onClick={() => onSelect('media')}>
               <GraphicEqIcon fontSize="small" /><Typography component="span">{t('workspace.media')}</Typography><Typography component="small">{projectFlows(project).length}</Typography>
@@ -705,6 +713,14 @@ function Workspace({ project, selection, storageError, onAnalyze, onClose, onSel
           {selection.section === 'sip' && (
             selectedCall ? <SipCallDetail call={selectedCall} onBack={() => onSelect('sip')} /> : <SipOverview calls={projectCalls(project)} onSelect={(id) => onSelect('sip', id)} />
           )}
+          {selection.section === 'h323' && (
+            <H323Overview
+              result={project.analysis.result}
+              sources={project.sources}
+              selectedEventId={selection.itemId}
+              onSelectEvent={(id) => onSelect('h323', id)}
+            />
+          )}
           {selection.section === 'media' && (
             selectedFlow ? <MediaDetail flow={selectedFlow} onBack={() => onSelect('media')} /> : <MediaOverview flows={projectFlows(project)} onSelect={(id) => onSelect('media', id)} />
           )}
@@ -741,6 +757,19 @@ function AnalysisDiagnostics({ project }: { project: Project }) {
       case 'tcp.incompleteMessage': return t('diagnostics.tcpIncompleteMessage');
       case 'tcp.overlapConflict': return t('diagnostics.tcpOverlapConflict');
       case 'tcp.streamTooLarge': return t('diagnostics.tcpStreamTooLarge');
+      case 'h323.ras.invalid': return t('diagnostics.h323RasInvalid');
+      case 'h323.h225.tpktIncomplete': return t('diagnostics.h323H225TpktIncomplete');
+      case 'h323.h225.tpktInvalid': return t('diagnostics.h323H225TpktInvalid');
+      case 'h323.h225.invalid': return t('diagnostics.h323H225Invalid');
+      case 'h323.h245.tpktIncomplete': return t('diagnostics.h323H245TpktIncomplete');
+      case 'h323.h245.tpktInvalid': return t('diagnostics.h323H245TpktInvalid');
+      case 'h323.h245.invalid': return t('diagnostics.h323H245Invalid');
+      case 'h323.h245.tunnelInvalid': return t('diagnostics.h323H245TunnelInvalid');
+      case 'h323.eventsTooLarge': return t('diagnostics.h323EventsTooLarge');
+      case 'media.eventsTooLarge': return t('diagnostics.mediaEventsTooLarge');
+      case 'rtcp.truncated': return t('diagnostics.rtcpTruncated');
+      case 'rtcp.invalidType': return t('diagnostics.rtcpInvalidType');
+      case 'rtcp.invalidLength': return t('diagnostics.rtcpInvalidLength');
       case 'diagnostics.overflow': return t('diagnostics.overflow');
       default: return diagnostic.message;
     }
