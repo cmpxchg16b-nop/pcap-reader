@@ -1,37 +1,36 @@
+import type { ReactNode } from 'react';
 import { IconButton, Tooltip } from '@mui/material';
 import { useColorScheme } from '@mui/material/styles';
 import ContrastIcon from '@mui/icons-material/Contrast';
 import DarkModeIcon from '@mui/icons-material/DarkMode';
 import LightModeIcon from '@mui/icons-material/LightMode';
+import { useTranslation } from 'react-i18next';
 
-const NEXT_MODE = {
+type ColorMode = 'system' | 'light' | 'dark';
+
+const NEXT_MODE: Record<ColorMode, ColorMode> = {
   system: 'light',
   light: 'dark',
   dark: 'system',
 };
 
-const MODE_LABEL = {
-  system: '系统',
-  light: '亮色',
-  dark: '深色',
-};
-
-const MODE_ICON = {
+const MODE_ICON: Record<ColorMode, ReactNode> = {
   system: <ContrastIcon />,
   light: <LightModeIcon />,
   dark: <DarkModeIcon />,
 };
 
 export default function ColorModeToggle() {
+  const { t } = useTranslation();
   const { mode, setMode } = useColorScheme();
-  const currentMode = mode ?? 'dark';
-  const label = MODE_LABEL[currentMode];
+  const currentMode: ColorMode = mode ?? 'dark';
+  const label = t(`colorMode.${currentMode}`);
 
   return (
-    <Tooltip title={`显示模式：${label}，点击切换`}>
+    <Tooltip title={t('colorMode.label', { mode: label })}>
       <IconButton
         color="inherit"
-        aria-label={`切换显示模式，当前为${label}`}
+        aria-label={t('colorMode.switchWithCurrent', { mode: label })}
         data-mode={currentMode}
         onClick={() => setMode(NEXT_MODE[currentMode])}
       >

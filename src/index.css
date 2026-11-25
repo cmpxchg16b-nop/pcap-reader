@@ -309,7 +309,7 @@ input:focus-visible {
   letter-spacing: 0.1em;
 }
 
-.nav-item.MuiListItemButton-root,
+.nav-item,
 .nav-static {
   width: 100%;
   min-height: 38px;
@@ -342,6 +342,10 @@ input:focus-visible {
 
 .nav-item > span,
 .nav-static > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 13px;
 }
 

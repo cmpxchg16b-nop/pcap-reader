@@ -1,5 +1,11 @@
 import { createTheme } from '@mui/material/styles';
 
+declare module '@mui/material/styles' {
+  interface TypeBackground {
+    sidebar: string;
+  }
+}
+
 const fontFamily = [
   '-apple-system',
   'BlinkMacSystemFont',

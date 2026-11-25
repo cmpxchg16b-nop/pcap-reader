@@ -1,0 +1,143 @@
+import { createStaticVoIPAnalyzeResult } from './analyzers/DefaultVoIPAnalyzer';
+import { FileDataSource } from './analyzers/types';
+import type { RtpFlow, SipCall, VoIPAnalyzeResult } from './analyzers/types';
+
+export const STORAGE_KEY = 'pcap-reader.workspace.v1';
+
+export type WorkspaceSection = 'sources' | 'sip' | 'media';
+export type AnalysisStatus = 'idle' | 'running' | 'succeeded' | 'failed';
+
+export interface AnalysisState {
+  status: AnalysisStatus;
+  lastAnalyzedAt: string | null;
+  lastAttemptAt?: string;
+  isStale: boolean;
+  error: string | null;
+  result: VoIPAnalyzeResult | null;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  isDemo: boolean;
+  createdAt: string;
+  updatedAt: string;
+  sources: FileDataSource[];
+  analysis: AnalysisState;
+}
+
+export interface WorkspaceSelection {
+  section: WorkspaceSection;
+  itemId: string | null;
+}
+
+export interface PersistedWorkspace {
+  version: 1;
+  activeProjectId: string | null;
+  projects: Project[];
+  selectionByProject: Record<string, WorkspaceSelection>;
+}
+
+type LegacyProject = Omit<Project, 'analysis'> & {
+  analysis: Omit<AnalysisState, 'result'> & { result?: VoIPAnalyzeResult | null };
+  calls?: SipCall[];
+  flows?: RtpFlow[];
+};
+
+const demoSources = [
+  new FileDataSource(
+    'source-demo-1',
+    'demo-call.pcap',
+    1843200,
+    '2026-11-25T10:18:32+08:00',
+    '2026-11-25T10:19:04+08:00',
+  ),
+  new FileDataSource(
+    'source-demo-2',
+    'demo-call-02.pcapng',
+    684112,
+    '2026-11-25T10:18:48+08:00',
+    '2026-11-25T10:19:16+08:00',
+  ),
+];
+
+const demoProject: Project = {
+  id: 'demo-project',
+  name: 'SIP / RTP 演示项目',
+  isDemo: true,
+  createdAt: '2026-11-25T09:30:00+08:00',
+  updatedAt: '2026-11-25T10:20:00+08:00',
+  sources: demoSources,
+  analysis: {
+    status: 'succeeded',
+    lastAnalyzedAt: '2026-11-25T10:20:00+08:00',
+    isStale: false,
+    error: null,
+    result: createStaticVoIPAnalyzeResult(demoSources),
+  },
+};
+
+export function createInitialWorkspace(): PersistedWorkspace {
+  return {
+    version: 1,
+    activeProjectId: demoProject.id,
+    projects: [demoProject],
+    selectionByProject: {
+      [demoProject.id]: { section: 'sip', itemId: 'call-demo-1' },
+    },
+  };
+}
+
+export function loadWorkspace(): PersistedWorkspace {
+  const fallback = createInitialWorkspace();
+  try {
+    const stored = window.localStorage.getItem(STORAGE_KEY);
+    if (!stored) return fallback;
+    const parsed = JSON.parse(stored) as Partial<PersistedWorkspace> | null;
+    if (parsed?.version !== 1 || !Array.isArray(parsed.projects)) return fallback;
+
+    // Earlier UI snapshots stored calls and flows directly on the project.
+    // Convert them once into the analyzer result consumed by the current UI.
+    const projects = (parsed.projects as LegacyProject[]).map((project) => {
+      const { calls, flows, ...rest } = project;
+      const legacyResult = calls || flows
+        ? {
+            sourceIds: project.sources.map((source) => source.id),
+            synthetic: true,
+            signalling: { sip: { calls: calls ?? [] } },
+            media: { rtpFlows: flows ?? [] },
+          }
+        : null;
+      return {
+        ...rest,
+        analysis: {
+          ...project.analysis,
+          result: project.analysis.result ?? legacyResult,
+        },
+      };
+    });
+    return { ...parsed, projects } as PersistedWorkspace;
+  } catch {
+    return fallback;
+  }
+}
+
+export function createProject(name: string): Project {
+  const id = `project-${globalThis.crypto?.randomUUID?.() ?? Date.now()}`;
+  const now = new Date().toISOString();
+  return {
+    id,
+    name,
+    isDemo: false,
+    createdAt: now,
+    updatedAt: now,
+    sources: [],
+    analysis: {
+      status: 'idle',
+      lastAnalyzedAt: null,
+      isStale: false,
+      error: null,
+      result: null,
+    },
+  };
+}

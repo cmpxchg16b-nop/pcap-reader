@@ -32,12 +32,16 @@ pcap-reader 是一款用于分析和可视化 tcpdump / Wireshark 抓包数据�
 
 ## 本地运行
 
+技术栈：Create React App、TypeScript、MUI。
+
 ```bash
 npm install
 npm run dev
 ```
 
-当前提供项目创建、打开与关闭、文件元数据管理、SIP Call-ID 与 RTP 五元组详情的演示 UI，并使用 localStorage 持久化工作区。真实抓包解析、H.323 信令与媒体播放尚未实现。
+`npm run dev` 与 `npm start` 等价，默认监听 `127.0.0.1:7100`，也支持 `--host` 和 `--port` 参数。其他常用命令：`npm run typecheck` 执行类型检查，`npm run build` 生成 `build/` 生产产物。
+
+当前提供项目创建、打开与关闭、文件元数据管理、SIP Call-ID 与 RTP 五元组详情的演示 UI，并使用 localStorage 持久化工作区。界面支持中文和 English，默认根据浏览器语言选择，可通过右上角语言菜单切换并保存选择。真实抓包解析、H.323 信令与媒体播放尚未实现。
 
 ## 参考链接
 
