@@ -84,7 +84,13 @@
     "analyzedAt": "分析于 {{date}}",
     "stale": "数据源已变更，需要重新分析",
     "demoOnly": "演示数据",
-    "resizeSidebar": "拖拽调整侧边栏宽度"
+    "resizeSidebar": "拖拽调整侧边栏宽度",
+    "expandBranch": "展开{{name}}",
+    "collapseBranch": "收起{{name}}",
+    "signalingSummaryTitle": "信令摘要",
+    "signalingSummaryDescription": "按协议查看信令分析结果，进入 SIP 通话或 H.323 分层事件。",
+    "signalingCalls": "SIP 通话",
+    "signalingEvents": "协议事件"
   },
   "analysis": {
     "fileContentUnavailable": "文件“{{name}}”的内容已不可用，请重新选择该文件后再分析。",

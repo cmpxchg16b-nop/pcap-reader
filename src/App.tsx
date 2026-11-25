@@ -5,6 +5,7 @@ import type {
   KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent,
   PropsWithChildren,
+  ReactNode,
 } from 'react';
 import {
   Alert,
@@ -12,6 +13,7 @@ import {
   Box,
   Button,
   Chip,
+  Collapse,
   Container,
   Dialog,
   DialogContent,
@@ -590,6 +592,56 @@ interface WorkspaceProps {
 }
 
 const DEFAULT_SIDEBAR_WIDTH = 272;
+type NavNodeId = 'sources' | 'signaling' | 'sip' | 'media';
+
+interface NavBranchProps {
+  id: NavNodeId;
+  label: string;
+  count: number;
+  icon: ReactNode;
+  selected: boolean;
+  expanded: boolean;
+  level?: 0 | 1;
+  className?: string;
+  onToggle: () => void;
+  onSelect: () => void;
+}
+
+function NavBranch({ id, label, count, icon, selected, expanded, level = 0, className = '', onToggle, onSelect, children }: PropsWithChildren<NavBranchProps>) {
+  const { t } = useTranslation();
+  const childrenId = `nav-${id}-children`;
+  const toggleLabel = t(expanded ? 'workspace.collapseBranch' : 'workspace.expandBranch', { name: label });
+  return (
+    <Box className={`nav-branch ${className}`}>
+      <Box className="nav-branch-row">
+        <ListItemButton
+          className={`nav-item nav-branch-button nav-level-${level}`}
+          selected={selected}
+          onClick={onSelect}
+          data-testid={`nav-branch-${id}`}
+        >
+          {icon}<Typography component="span">{label}</Typography><Typography component="small">{count}</Typography>
+        </ListItemButton>
+        <IconButton
+          className="nav-toggle"
+          size="small"
+          type="button"
+          aria-label={toggleLabel}
+          aria-expanded={expanded}
+          aria-controls={childrenId}
+          title={toggleLabel}
+          data-testid={`nav-toggle-${id}`}
+          onClick={onToggle}
+        >
+          <ChevronRightIcon />
+        </IconButton>
+      </Box>
+      <Collapse id={childrenId} in={expanded} timeout={160} unmountOnExit data-testid={`nav-children-${id}`}>
+        <Box className="nav-branch-children">{children}</Box>
+      </Collapse>
+    </Box>
+  );
+}
 
 function Workspace({ project, selection, storageError, onAnalyze, onClose, onSelect, onAddFiles }: WorkspaceProps) {
   const { t } = useTranslation();
@@ -598,7 +650,17 @@ function Workspace({ project, selection, storageError, onAnalyze, onClose, onSel
   const analysisError = project.analysis.error;
   const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SIDEBAR_WIDTH);
   const [isSidebarResizing, setIsSidebarResizing] = useState(false);
+  const [expandedNavNodes, setExpandedNavNodes] = useState<Record<NavNodeId, boolean>>({
+    sources: true,
+    signaling: true,
+    sip: true,
+    media: true,
+  });
   const sidebarResize = useRef<{ pointerId: number; startX: number; startWidth: number } | null>(null);
+
+  function toggleNavNode(id: NavNodeId): void {
+    setExpandedNavNodes((current) => ({ ...current, [id]: !current[id] }));
+  }
 
   function startSidebarResize(event: ReactPointerEvent<HTMLDivElement>): void {
     if (event.button !== 0) return;
@@ -644,41 +706,74 @@ function Workspace({ project, selection, storageError, onAnalyze, onClose, onSel
         <Box component="nav" className="project-nav" aria-label={t('workspace.projectDirectory')}>
           <Typography className="nav-label">{t('workspace.projectDirectory')}</Typography>
           <List disablePadding>
-            <ListItemButton className="nav-item" selected={selection.section === 'sources'} onClick={() => onSelect('sources')}>
-              <StorageIcon fontSize="small" /><Typography component="span">{t('workspace.dataSources')}</Typography><Typography component="small">{project.sources.length}</Typography>
-            </ListItemButton>
-            <ListItemButton className="nav-item nav-sub" onClick={() => onSelect('sources')}>
-              <InsertDriveFileIcon fontSize="small" /><Typography component="span">{t('workspace.files')}</Typography><Typography component="small">{project.sources.length}</Typography>
-            </ListItemButton>
+            <NavBranch
+              id="sources"
+              label={t('workspace.dataSources')}
+              count={project.sources.length}
+              icon={<StorageIcon fontSize="small" />}
+              selected={selection.section === 'sources'}
+              expanded={expandedNavNodes.sources}
+              onToggle={() => toggleNavNode('sources')}
+              onSelect={() => onSelect('sources')}
+            >
+              <ListItemButton className="nav-item nav-level-1" onClick={() => onSelect('sources')} data-testid="nav-files">
+                <InsertDriveFileIcon fontSize="small" /><Typography component="span">{t('workspace.files')}</Typography><Typography component="small">{project.sources.length}</Typography>
+              </ListItemButton>
+            </NavBranch>
 
-            <Box className="nav-static"><FolderOpenIcon fontSize="small" /><Typography component="span">{t('workspace.signaling')}</Typography><Typography component="small">{projectCalls(project).length}</Typography></Box>
-            <ListItemButton className="nav-item nav-sub" selected={selection.section === 'sip' && !selectedCall} onClick={() => onSelect('sip')}>
-              <PhoneIcon fontSize="small" /><Typography component="span">{t('workspace.sip')}</Typography><Typography component="small">{projectCalls(project).length}</Typography>
-            </ListItemButton>
-            <Box className="nav-tree-items">
-              <List disablePadding>
-                {projectCalls(project).map((call) => (
-                  <ListItemButton
-                    dense
-                    key={call.id}
-                    className="tree-item"
-                    selected={selection.section === 'sip' && selection.itemId === call.id}
-                    onClick={() => onSelect('sip', call.id)}
-                    title={call.callId}
-                  >
-                    <Typography component="span">{call.callId}</Typography><Typography component="small">{call.messages.length}</Typography>
-                  </ListItemButton>
-                ))}
-              </List>
-            </Box>
-            <ListItemButton className="nav-item nav-sub" selected={selection.section === 'h323'} onClick={() => onSelect('h323')}>
-              <NetworkCheckIcon fontSize="small" /><Typography component="span">{t('workspace.h323')}</Typography><Typography component="small">{projectH323EventCount(project)}</Typography>
-            </ListItemButton>
+            <NavBranch
+              id="signaling"
+              label={t('workspace.signaling')}
+              count={projectCalls(project).length + projectH323EventCount(project)}
+              icon={<FolderOpenIcon fontSize="small" />}
+              selected={selection.section === 'signaling'}
+              expanded={expandedNavNodes.signaling}
+              onToggle={() => toggleNavNode('signaling')}
+              onSelect={() => onSelect('signaling')}
+            >
+              <NavBranch
+                id="sip"
+                level={1}
+                label={t('workspace.sip')}
+                count={projectCalls(project).length}
+                icon={<PhoneIcon fontSize="small" />}
+                selected={selection.section === 'sip' && !selectedCall}
+                expanded={expandedNavNodes.sip}
+                onToggle={() => toggleNavNode('sip')}
+                onSelect={() => onSelect('sip')}
+              >
+                <List disablePadding>
+                  {projectCalls(project).map((call) => (
+                    <ListItemButton
+                      dense
+                      key={call.id}
+                      className="tree-item nav-level-2"
+                      selected={selection.section === 'sip' && selection.itemId === call.id}
+                      onClick={() => onSelect('sip', call.id)}
+                      title={call.callId}
+                      data-testid="nav-sip-call"
+                    >
+                      <Typography component="span">{call.callId}</Typography><Typography component="small">{call.messages.length}</Typography>
+                    </ListItemButton>
+                  ))}
+                </List>
+              </NavBranch>
+              <ListItemButton className="nav-item nav-level-1" selected={selection.section === 'h323'} onClick={() => onSelect('h323')} data-testid="nav-h323">
+                <NetworkCheckIcon fontSize="small" /><Typography component="span">{t('workspace.h323')}</Typography><Typography component="small">{projectH323EventCount(project)}</Typography>
+              </ListItemButton>
+            </NavBranch>
 
-            <ListItemButton className="nav-item nav-section" selected={selection.section === 'media' && !selectedFlow} onClick={() => onSelect('media')}>
-              <GraphicEqIcon fontSize="small" /><Typography component="span">{t('workspace.media')}</Typography><Typography component="small">{projectFlows(project).length}</Typography>
-            </ListItemButton>
-            <Box className="nav-tree-items media-tree">
+            <NavBranch
+              id="media"
+              className="nav-section"
+              label={t('workspace.media')}
+              count={projectFlows(project).length}
+              icon={<GraphicEqIcon fontSize="small" />}
+              selected={selection.section === 'media' && !selectedFlow}
+              expanded={expandedNavNodes.media}
+              onToggle={() => toggleNavNode('media')}
+              onSelect={() => onSelect('media')}
+            >
               <List disablePadding>
                 {projectFlows(project).map((flow) => {
                   const key = fiveTupleKey(flow.fiveTuple);
@@ -686,10 +781,11 @@ function Workspace({ project, selection, storageError, onAnalyze, onClose, onSel
                     <ListItemButton
                       dense
                       key={key}
-                      className="tree-item"
+                      className="tree-item nav-level-2"
                       selected={selection.section === 'media' && selection.itemId === key}
                       onClick={() => onSelect('media', key)}
                       title={tupleText(flow.fiveTuple)}
+                      data-testid="nav-media-flow"
                     >
                       <RadioIcon sx={{ fontSize: 13 }} />
                       <Typography component="span">
@@ -700,7 +796,7 @@ function Workspace({ project, selection, storageError, onAnalyze, onClose, onSel
                   );
                 })}
               </List>
-            </Box>
+            </NavBranch>
           </List>
         </Box>
 
@@ -763,6 +859,7 @@ function Workspace({ project, selection, storageError, onAnalyze, onClose, onSel
           {analysisError && <Alert className="analysis-alert" severity="warning" icon={<ErrorOutlineIcon />}>{analysisError}</Alert>}
           <AnalysisDiagnostics project={project} />
           {selection.section === 'sources' && <SourcesView project={project} onAddFiles={onAddFiles} />}
+          {selection.section === 'signaling' && <SignalingOverview project={project} onSelect={onSelect} />}
           {selection.section === 'sip' && (
             selectedCall ? <SipCallDetail call={selectedCall} onBack={() => onSelect('sip')} /> : <SipOverview calls={projectCalls(project)} onSelect={(id) => onSelect('sip', id)} />
           )}
@@ -779,6 +876,43 @@ function Workspace({ project, selection, storageError, onAnalyze, onClose, onSel
           )}
         </Box>
       </Box>
+    </Box>
+  );
+}
+
+function SignalingOverview({ project, onSelect }: { project: Project; onSelect: SelectNode }) {
+  const { t } = useTranslation();
+  const calls = projectCalls(project);
+  const h323EventCount = projectH323EventCount(project);
+  return (
+    <Box className="view" data-testid="signaling-overview">
+      <ViewHeader
+        kicker="SIGNALING"
+        title={t('workspace.signalingSummaryTitle')}
+        description={t('workspace.signalingSummaryDescription')}
+      />
+      <Paper variant="outlined" className="entity-list">
+        <List disablePadding>
+          <ListItemButton className="entity-row" onClick={() => onSelect('sip')} data-testid="signaling-open-sip">
+            <Box className="entity-icon"><PhoneIcon fontSize="small" /></Box>
+            <Box className="entity-main">
+              <Typography component="strong">{t('sip.title')}</Typography>
+              <Typography component="span">{t('sip.description')}</Typography>
+            </Box>
+            <Box className="entity-meta"><Typography component="strong">{calls.length}</Typography><Typography component="small">{t('workspace.signalingCalls')}</Typography></Box>
+            <ChevronRightIcon fontSize="small" />
+          </ListItemButton>
+          <ListItemButton className="entity-row" onClick={() => onSelect('h323')} data-testid="signaling-open-h323">
+            <Box className="entity-icon"><NetworkCheckIcon fontSize="small" /></Box>
+            <Box className="entity-main">
+              <Typography component="strong">{t('h323.title')}</Typography>
+              <Typography component="span">{t('h323.description')}</Typography>
+            </Box>
+            <Box className="entity-meta"><Typography component="strong">{h323EventCount}</Typography><Typography component="small">{t('workspace.signalingEvents')}</Typography></Box>
+            <ChevronRightIcon fontSize="small" />
+          </ListItemButton>
+        </List>
+      </Paper>
     </Box>
   );
 }

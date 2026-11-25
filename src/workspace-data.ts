@@ -4,7 +4,7 @@ import type { RtpFlow, SipCall, VoIPAnalyzeResult } from './analyzers/types';
 
 export const STORAGE_KEY = 'pcap-reader.workspace.v1';
 
-export type WorkspaceSection = 'sources' | 'sip' | 'h323' | 'media';
+export type WorkspaceSection = 'sources' | 'signaling' | 'sip' | 'h323' | 'media';
 export type AnalysisStatus = 'idle' | 'running' | 'succeeded' | 'failed';
 
 export interface AnalysisState {

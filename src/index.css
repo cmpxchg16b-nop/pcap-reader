@@ -347,8 +347,7 @@ input:focus-visible {
   letter-spacing: 0.1em;
 }
 
-.nav-item,
-.nav-static {
+.nav-item {
   width: 100%;
   min-height: 38px;
   display: grid;
@@ -372,14 +371,12 @@ input:focus-visible {
   background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
-.nav-item small,
-.nav-static small {
+.nav-item small {
   color: var(--muted);
   font-size: 10px;
 }
 
-.nav-item > span,
-.nav-static > span {
+.nav-item > span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -387,8 +384,52 @@ input:focus-visible {
   font-size: 13px;
 }
 
-.nav-sub {
-  padding-left: 22px !important;
+.nav-branch {
+  min-width: 0;
+}
+
+.nav-branch-row {
+  position: relative;
+  width: 100%;
+}
+
+.nav-item.nav-branch-button {
+  min-width: 0;
+  padding-right: 40px;
+}
+
+.nav-toggle.MuiIconButton-root {
+  position: absolute;
+  z-index: 1;
+  top: 3px;
+  right: 2px;
+  width: 28px;
+  height: 32px;
+  padding: 4px;
+  color: var(--muted);
+  border-radius: 5px;
+}
+
+.nav-toggle.MuiIconButton-root:hover {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+}
+
+.nav-toggle svg {
+  font-size: 18px;
+  transition: transform 160ms ease-out;
+}
+
+.nav-toggle[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+
+.nav-branch-children {
+  margin: 2px 0 6px;
+}
+
+.nav-item.nav-level-1 {
+  padding-left: 38px;
 }
 
 .nav-disabled {
@@ -397,12 +438,6 @@ input:focus-visible {
 
 .nav-section {
   margin-top: 8px;
-}
-
-.nav-tree-items {
-  margin: 2px 0 8px 31px;
-  padding-left: 8px;
-  border-left: 1px solid var(--line);
 }
 
 .tree-item.MuiListItemButton-root {
@@ -416,6 +451,10 @@ input:focus-visible {
   text-align: left;
   border-radius: 5px;
   font-family: "SFMono-Regular", Consolas, monospace;
+}
+
+.tree-item.MuiListItemButton-root.nav-level-2 {
+  padding-left: 54px;
 }
 
 .tree-item.MuiListItemButton-root:hover,

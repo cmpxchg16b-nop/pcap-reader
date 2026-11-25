@@ -84,7 +84,13 @@
     "analyzedAt": "Analyzed {{date}}",
     "stale": "Data sources changed; analysis needs updating",
     "demoOnly": "Demo data",
-    "resizeSidebar": "Drag to resize the sidebar"
+    "resizeSidebar": "Drag to resize the sidebar",
+    "expandBranch": "Expand {{name}}",
+    "collapseBranch": "Collapse {{name}}",
+    "signalingSummaryTitle": "Signaling summary",
+    "signalingSummaryDescription": "Review signaling results by protocol, then open SIP calls or layered H.323 events.",
+    "signalingCalls": "SIP calls",
+    "signalingEvents": "Protocol events"
   },
   "analysis": {
     "fileContentUnavailable": "The content of \"{{name}}\" is no longer available. Select it again before analyzing.",
