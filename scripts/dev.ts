@@ -24,9 +24,9 @@ for (let index = 0; index < args.length; index += 1) {
 }
 
 const require = createRequire(`${process.cwd()}/package.json`);
-const startScript = require.resolve('react-scripts/scripts/start.js');
-const child = spawn(process.execPath, [startScript, ...forwarded], {
-  env: { ...process.env, HOST: host, PORT: port, BROWSER: process.env.BROWSER ?? 'none' },
+const nextScript = require.resolve('next/dist/bin/next');
+const child = spawn(process.execPath, [nextScript, 'dev', '--hostname', host, '--port', port, ...forwarded], {
+  env: process.env,
   stdio: 'inherit',
 });
 

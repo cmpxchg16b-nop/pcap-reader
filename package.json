@@ -5,7 +5,7 @@
   "scripts": {
     "start": "tsx scripts/dev.ts",
     "dev": "tsx scripts/dev.ts",
-    "build": "react-scripts build",
+    "build": "next build",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
     "fixtures:generate": "tsx scripts/generate-fixtures.ts"
@@ -16,17 +16,17 @@
     "@mui/icons-material": "^9.6.0",
     "@mui/material": "^9.6.0",
     "i18next": "^23.16.8",
+    "next": "^16.4.6",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-i18next": "^15.2.0",
-    "react-scripts": "^5.0.1"
+    "react-i18next": "^15.2.0"
   },
   "devDependencies": {
-    "@types/node": "^20.12.7",
+    "@types/node": "^26.6.8",
     "@types/react": "^19.3.1",
     "@types/react-dom": "^19.3.0",
     "tsx": "^4.23.15",
-    "typescript": "^4.9.5"
+    "typescript": "^7.0.2"
   },
   "browserslist": {
     "production": [
