@@ -39,9 +39,13 @@ npm install
 npm run dev
 ```
 
-`npm run dev` 与 `npm start` 等价，默认监听 `127.0.0.1:7100`，也支持 `--host` 和 `--port` 参数。其他常用命令：`npm run typecheck` 执行类型检查，`npm run build` 生成 `build/` 生产产物。
+`npm run dev` 与 `npm start` 等价，默认监听 `127.0.0.1:7100`，也支持 `--host` 和 `--port` 参数。其他常用命令：`npm run typecheck` 执行类型检查，`npm test` 执行真实字节解析测试，`npm run build` 生成 `build/` 生产产物。
 
-当前提供项目创建、打开与关闭、文件元数据管理、SIP Call-ID 与 RTP 五元组详情的演示 UI，并使用 localStorage 持久化工作区。界面支持中文和 English，默认根据浏览器语言选择，可通过右上角语言菜单切换并保存选择。真实抓包解析、H.323 信令与媒体播放尚未实现。
+当前支持项目创建、多文件数据源和本地工作区恢复。普通项目可真实解析 pcap / pcapng（Ethernet + IPv4），展示 SIP over UDP / TCP 的 Call-ID、Headers、SDP、五元组，以及 RTP over UDP 的包数量、完整包大小、PT、SSRC 和 CSRC；真实结果标记 `synthetic: false`，初始演示项目仍明确使用模拟数据。界面支持中文和 English、深色与亮色。
+
+真实分析在 Web Worker 中执行，模态浮窗实时显示文件、数据包和结果数量，完成结果保存前锁定工作区操作。localStorage 保存元数据和选择状态，真实分析结果保存到 IndexedDB 并在刷新后恢复。
+
+运行 `npm test` 可从真实文件字节验证容器读取、UDP／TCP 协议解析、TCP 乱序与重传重组、跨文件聚合和负向边界；`npm run fixtures:generate` 可重建最小测试夹具。H.323、SIP over TLS / SCTP、IPv6、VLAN、IP 分片重组、信令媒体关联与媒体播放尚未实现。
 
 ## 参考链接
 

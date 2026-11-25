@@ -1,4 +1,6 @@
 import type { VoIPAnalyzer } from './VoIPAnalyzer';
+import type { AnalysisProgressListener } from './progress';
+import { analyzeCaptureSources } from '../parsers/pipeline';
 import { fiveTupleKey } from './types';
 import type { DataSource, FiveTuple, VoIPAnalyzeResult } from './types';
 
@@ -146,6 +148,7 @@ const STATIC_RESULT: VoIPAnalyzeResult = {
       ],
     },
   },
+  diagnostics: [],
   media: {
     rtpFlows: [
       {
@@ -178,7 +181,7 @@ export function createStaticVoIPAnalyzeResult(dataSources: readonly DataSource[]
 }
 
 export class DefaultVoIPAnalyzer implements VoIPAnalyzer {
-  public async analyze(dataSources: DataSource[]): Promise<VoIPAnalyzeResult> {
-    return createStaticVoIPAnalyzeResult(dataSources);
+  public analyze(dataSources: DataSource[], onProgress: AnalysisProgressListener = () => undefined): Promise<VoIPAnalyzeResult> {
+    return analyzeCaptureSources(dataSources, onProgress);
   }
 }

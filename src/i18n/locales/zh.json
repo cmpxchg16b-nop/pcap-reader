@@ -16,6 +16,7 @@
   "common": {
     "create": "创建",
     "analyze": "分析",
+    "analyzing": "分析中…",
     "close": "关闭",
     "addFiles": "添加文件",
     "selectFiles": "选择文件",
@@ -45,9 +46,12 @@
     "payloadTypes": "{{count}} 种 PT",
     "payloadTypes_one": "{{count}} 种 PT",
     "payloadTypes_other": "{{count}} 种 PT",
-    "csrcs": "{{count}} 个标识",
-    "csrcs_one": "{{count}} 个标识",
-    "csrcs_other": "{{count}} 个标识"
+    "ssrcs": "{{count}} 个同步源",
+    "ssrcs_one": "{{count}} 个同步源",
+    "ssrcs_other": "{{count}} 个同步源",
+    "csrcs": "{{count}} 个贡献源",
+    "csrcs_one": "{{count}} 个贡献源",
+    "csrcs_other": "{{count}} 个贡献源"
   },
   "launcher": {
     "kicker": "PROJECT WORKSPACE",
@@ -82,8 +86,55 @@
     "demoOnly": "仅用于界面演示"
   },
   "analysis": {
-    "missingFiles": "有 {{count}} 个文件需要重新选择，才能重新分析。",
-    "parserUnavailable": "真实 pcap 解析器尚未接入，本次未生成信令或媒体结果。"
+    "fileContentUnavailable": "文件“{{name}}”的内容已不可用，请重新选择该文件后再分析。旧结果已保留。",
+    "unsupportedCapture": "文件“{{name}}”不是受支持的 pcap / pcapng 格式。旧结果已保留。",
+    "invalidCapture": "文件“{{name}}”的全局头无效或不受支持：{{reason}}。旧结果已保留。",
+    "captureReadFailed": "无法读取文件“{{name}}”：{{reason}}。旧结果已保留。",
+    "diagnosticsTitle": "解析诊断（{{count}}）",
+    "packetNumber": "第 {{number}} 包",
+    "byteOffset": "字节偏移 {{offset}}",
+    "moreDiagnostics": "另有 {{count}} 条诊断未在此展开。",
+    "resultStorageFailed": "分析已完成，但结果无法保存到 IndexedDB；本次未覆盖旧结果。",
+    "savedResultUnavailable": "已保存的分析结果不可用，请重新选择文件并分析。"
+  },
+  "progress": {
+    "title": "正在分析抓包",
+    "blockingDescription": "分析期间界面已锁定，请等待文件解析和结果保存完成。",
+    "phaseReading": "正在读取文件与抓包记录",
+    "phaseDecoding": "正在解码网络包",
+    "phaseSignalling": "正在重组并分析 SIP 信令",
+    "phaseMedia": "正在分析 RTP 媒体元信息",
+    "phaseSaving": "正在保存分析结果到 IndexedDB",
+    "phaseComplete": "分析完成",
+    "filesCompleted": "已完成文件",
+    "packetsRead": "已读取数据包",
+    "packetsProcessed": "已处理数据包",
+    "results": "当前结果",
+    "resultCounts": "{{calls}} 个 Call / {{flows}} 条 Flow",
+    "currentFile": "当前文件：{{name}}"
+  },
+  "diagnostics": {
+    "captureTruncated": "抓包记录或块被截断，不完整数据已跳过。",
+    "captureInvalid": "抓包记录或块的长度、接口或时间戳无效。",
+    "captureUnsupported": "遇到未支持的抓包版本、块或选项，已按边界跳过。",
+    "unsupportedLink": "未支持的链路类型，本包未解码。",
+    "unsupportedNetwork": "非 IPv4 或未支持的网络封装，本包未解码。",
+    "unsupportedTransport": "非 UDP／TCP 或未支持的传输协议，本包未解码。",
+    "packetTruncated": "链路、网络或传输头被截断，本包已跳过。",
+    "packetInvalid": "链路、网络或传输长度无效，本包已跳过。",
+    "packetFragmented": "IPv4 分片已跳过；本期不执行分片重组。",
+    "sipInvalid": "SIP 候选的请求行、状态行或 Headers 无效。",
+    "sipMissingCallId": "SIP 消息缺少 Call-ID，无法聚合，已跳过。",
+    "sipInvalidContentLength": "Content-Length 缺失或不合法；TCP 流必须依靠它确定消息边界。",
+    "sipTruncatedBody": "SIP 消息体短于 Content-Length，整条消息已跳过。",
+    "sipTrailingData": "声明的 SIP 消息体之后仍有数据，仅解析声明范围内的内容。",
+    "rtpInvalid": "RTP 候选的 CSRC、扩展或填充边界无效。",
+    "rtpLowConfidence": "RTP 候选缺少同 SSRC 的序列号／时间戳连续性，未计入媒体流。",
+    "tcpGap": "TCP 字节流存在序列缺口，缺口后的内容未解析。",
+    "tcpIncompleteMessage": "TCP 抓包结束时 SIP 消息仍不完整，仅保留此前完整的消息。",
+    "tcpOverlapConflict": "TCP 重传或重叠字节内容冲突，无法确认的后续内容未解析。",
+    "tcpStreamTooLarge": "单向 TCP 流超过 16 MiB 安全上限，未执行重组。",
+    "overflow": "诊断数量达到上限，部分后续诊断已省略。"
   },
   "sources": {
     "title": "文件数据源",
@@ -96,7 +147,7 @@
     "localFile": "本地文件",
     "analyzed": "已分析",
     "notAnalyzed": "未分析",
-    "footnote": "刷新后保留文件条目，但需要重新分析。",
+    "footnote": "刷新后保留文件条目和已保存结果；如需重新分析，请重新选择文件。",
     "emptyTitle": "还没有文件数据源",
     "emptyDescription": "支持多选 .pcap、.pcapng 和 .cap 文件。文件只在本机处理。"
   },
@@ -112,10 +163,11 @@
     "networkInfo": "网络层信息",
     "capturedAt": "抓包时间 {{time}}",
     "source": "来源 {{source}}",
+    "tcpSegments": "贡献 TCP 段 {{count}} 个",
     "headers": "SIP Headers",
     "body": "SDP / Message Body",
-    "emptyTitle": "暂无 SIP 信令结果",
-    "emptyDescription": "添加文件后点击“分析”。真实解析器接入前，不会生成模拟结果。"
+    "emptyTitle": "未识别到 SIP 信令",
+    "emptyDescription": "添加文件后点击“分析”。空结果仅覆盖当前支持的协议范围，请结合解析诊断判断未识别原因。"
   },
   "media": {
     "title": "媒体流",
@@ -126,6 +178,7 @@
     "packets": "数据包",
     "totalSize": "总大小",
     "payloadTypes": "Payload Type",
+    "ssrc": "SSRC",
     "csrc": "CSRC",
     "fiveTuple": "五元组",
     "protocol": "传输协议",
@@ -133,19 +186,21 @@
     "sourcePort": "源端口",
     "destinationAddress": "目的地址",
     "destinationPort": "目的端口",
-    "footnote": "当前仅展示流级摘要；包时间序列、PT 映射修正和信令关联将在后续阶段实现。",
-    "emptyTitle": "暂无媒体流结果",
-    "emptyDescription": "添加文件后点击“分析”。真实解析器接入前，不会生成模拟结果。"
+    "footnote": "总大小包含完整 RTP 头、扩展和填充。当前仅展示流级摘要；PT 修正和信令关联将在后续阶段实现。",
+    "emptyTitle": "未识别到 RTP 媒体流",
+    "emptyDescription": "添加文件后点击“分析”。候选需通过结构与连续性检查，未识别不代表文件中不存在媒体。"
   },
   "notifications": {
     "nameRequired": "请输入项目名称。",
     "created": "项目“{{name}}”已创建并打开。",
     "demoRefreshed": "演示结果已刷新；没有执行真实抓包解析。",
-    "staticResultReady": "已生成静态模拟结果；未执行真实抓包解析。",
-    "analysisFailed": "分析失败，请重试。",
+    "analysisReady": "真实抓包分析完成，结果已保存。",
+    "analysisReadyWithWarnings": "真实抓包分析完成，有 {{count}} 条警告或错误诊断；结果已保存。",
+    "analysisFailed": "分析失败，请检查错误或重新选择文件。旧结果未被覆盖。",
     "added": "新增 {{count}} 个文件",
     "reattached": "重新关联 {{count}} 个文件",
     "fileSessionOnly": "文件内容仅保留在当前页面会话中。",
-    "storageError": "浏览器未能保存工作区，请检查 localStorage 权限或可用空间。"
+    "storageError": "浏览器未能保存工作区，请检查 localStorage 权限或可用空间。",
+    "indexedDbError": "浏览器未能保存或恢复分析结果，请检查 IndexedDB 权限或可用空间。"
   }
 }

@@ -56,6 +56,7 @@ export default function LanguageSwitcher() {
         onClose={() => setAnchorEl(null)}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
         transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+        slotProps={{ paper: { sx: { maxHeight: 'calc(100dvh - 16px)' } } }}
         sx={{ zIndex: (theme) => theme.zIndex.modal + 2 }}
       >
         {supportedLngs.map((language) => (

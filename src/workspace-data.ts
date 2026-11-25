@@ -14,6 +14,8 @@ export interface AnalysisState {
   isStale: boolean;
   error: string | null;
   result: VoIPAnalyzeResult | null;
+  /** Real results are stored in IndexedDB under the project id; demo results remain inline. */
+  resultRef?: 'indexeddb';
 }
 
 export interface Project {
@@ -36,6 +38,21 @@ export interface PersistedWorkspace {
   activeProjectId: string | null;
   projects: Project[];
   selectionByProject: Record<string, WorkspaceSelection>;
+}
+
+/** localStorage holds metadata and demo data only; real results are written to IndexedDB first. */
+export function serializeWorkspaceForStorage(workspace: PersistedWorkspace): PersistedWorkspace {
+  return {
+    ...workspace,
+    projects: workspace.projects.map((project) => {
+      const externalResult = project.analysis.result?.synthetic === false || project.analysis.resultRef === 'indexeddb';
+      if (!externalResult) return project;
+      return {
+        ...project,
+        analysis: { ...project.analysis, result: null, resultRef: 'indexeddb' as const },
+      };
+    }),
+  };
 }
 
 type LegacyProject = Omit<Project, 'analysis'> & {
@@ -100,19 +117,30 @@ export function loadWorkspace(): PersistedWorkspace {
     // Convert them once into the analyzer result consumed by the current UI.
     const projects = (parsed.projects as LegacyProject[]).map((project) => {
       const { calls, flows, ...rest } = project;
-      const legacyResult = calls || flows
+      const sources = project.sources.map((source) => new FileDataSource(
+        source.id,
+        source.name,
+        source.size,
+        source.lastModified,
+        source.addedAt,
+      ));
+      const legacyResult: VoIPAnalyzeResult | null = calls || flows
         ? {
-            sourceIds: project.sources.map((source) => source.id),
+            sourceIds: sources.map((source) => source.id),
             synthetic: true,
             signalling: { sip: { calls: calls ?? [] } },
             media: { rtpFlows: flows ?? [] },
+            diagnostics: [],
           }
         : null;
+      const storedResult = project.analysis.result ?? legacyResult;
       return {
         ...rest,
+        sources,
         analysis: {
           ...project.analysis,
-          result: project.analysis.result ?? legacyResult,
+          result: storedResult ? { ...storedResult, diagnostics: storedResult.diagnostics ?? [] } : null,
+          resultRef: storedResult?.synthetic === false ? 'indexeddb' : project.analysis.resultRef,
         },
       };
     });

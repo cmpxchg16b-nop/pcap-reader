@@ -6,7 +6,9 @@
     "start": "tsx scripts/dev.ts",
     "dev": "tsx scripts/dev.ts",
     "build": "react-scripts build",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts",
+    "fixtures:generate": "tsx scripts/generate-fixtures.ts"
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",

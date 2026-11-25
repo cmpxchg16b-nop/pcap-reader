@@ -7,7 +7,11 @@ import {
   Button,
   Chip,
   Container,
+  Dialog,
+  DialogContent,
+  DialogTitle,
   IconButton,
+  LinearProgress,
   List,
   ListItemButton,
   Paper,
@@ -50,11 +54,16 @@ import { useTranslation } from 'react-i18next';
 import ColorModeToggle from './components/ColorModeToggle';
 import LanguageSwitcher from './components/LanguageSwitcher';
 import i18n, { localeTagFor } from './i18n';
-import { DefaultVoIPAnalyzer } from './analyzers/DefaultVoIPAnalyzer';
+import { createStaticVoIPAnalyzeResult } from './analyzers/DefaultVoIPAnalyzer';
+import { WorkerVoIPAnalyzer } from './analyzers/WorkerVoIPAnalyzer';
+import { initialAnalysisProgress } from './analyzers/progress';
+import type { AnalysisProgress } from './analyzers/progress';
 import type { VoIPAnalyzer } from './analyzers/VoIPAnalyzer';
-import { FileDataSource, fiveTupleKey } from './analyzers/types';
-import type { FiveTuple, RtpFlow, SipCall } from './analyzers/types';
-import { STORAGE_KEY, createProject, loadWorkspace } from './workspace-data';
+import { FileContentUnavailableError, FileDataSource, fiveTupleKey } from './analyzers/types';
+import type { AnalysisDiagnostic, FiveTuple, RtpFlow, SipCall } from './analyzers/types';
+import { CaptureParseError } from './parsers/errors';
+import { loadAnalysisResult, saveAnalysisResult } from './result-store';
+import { STORAGE_KEY, createProject, loadWorkspace, serializeWorkspaceForStorage } from './workspace-data';
 import type {
   PersistedWorkspace,
   Project,
@@ -92,7 +101,7 @@ function tupleText(tuple: FiveTuple): string {
   return `${tuple.protocol} · ${endpoint(tuple.sourceAddress, tuple.sourcePort)} → ${endpoint(tuple.destinationAddress, tuple.destinationPort)}`;
 }
 
-const analyzer: VoIPAnalyzer = new DefaultVoIPAnalyzer();
+const analyzer: VoIPAnalyzer = new WorkerVoIPAnalyzer();
 
 function projectCalls(project: Project): SipCall[] {
   return project.analysis.result?.signalling.sip.calls ?? [];
@@ -107,24 +116,66 @@ function App() {
   const [workspace, setWorkspace] = useState<PersistedWorkspace>(loadWorkspace);
   const [projectName, setProjectName] = useState('');
   const [notice, setNotice] = useState<Notice | null>(null);
-  const [storageFailed, setStorageFailed] = useState(false);
+  const [localStorageFailed, setLocalStorageFailed] = useState(false);
+  const [indexedDbFailed, setIndexedDbFailed] = useState(false);
+  const [analysisProgress, setAnalysisProgress] = useState<AnalysisProgress | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const fileObjectsRef = useRef<Map<string, File>>(new Map());
+  const initialWorkspaceRef = useRef<PersistedWorkspace | null>(null);
+  if (initialWorkspaceRef.current === null) initialWorkspaceRef.current = workspace;
 
   const project = workspace.projects.find((item) => item.id === workspace.activeProjectId) ?? null;
   const selection = project
     ? workspace.selectionByProject?.[project.id] ?? { section: 'sources' as const, itemId: null }
     : null;
-  const storageError = storageFailed ? t('notifications.storageError') : '';
+  const storageError = localStorageFailed
+    ? t('notifications.storageError')
+    : indexedDbFailed ? t('notifications.indexedDbError') : '';
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(workspace));
-      setStorageFailed(false);
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(serializeWorkspaceForStorage(workspace)));
+      setLocalStorageFailed(false);
     } catch {
-      setStorageFailed(true);
+      setLocalStorageFailed(true);
     }
   }, [workspace]);
+
+  useEffect(() => {
+    let active = true;
+    const initial = initialWorkspaceRef.current;
+    if (!initial) return () => { active = false; };
+    for (const project of initial.projects) {
+      const result = project.analysis.result;
+      if (result?.synthetic === false) {
+        // Migrate real results that previous versions kept inline in localStorage.
+        void saveAnalysisResult(project.id, result)
+          .then(() => setIndexedDbFailed(false))
+          .catch(() => setIndexedDbFailed(true));
+      } else if (!result && project.analysis.resultRef === 'indexeddb') {
+        void loadAnalysisResult(project.id).then((saved) => {
+          if (!active) return;
+          setIndexedDbFailed(false);
+          setWorkspace((current) => ({
+            ...current,
+            projects: current.projects.map((item) => {
+              if (item.id !== project.id || item.analysis.result !== null || item.analysis.resultRef !== 'indexeddb') return item;
+              return {
+                ...item,
+                analysis: {
+                  ...item.analysis,
+                  result: saved,
+                  status: saved ? 'succeeded' : 'failed',
+                  error: saved ? null : i18n.t('analysis.savedResultUnavailable'),
+                  resultRef: 'indexeddb' as const,
+                },
+              };
+            }),
+          }));
+        }).catch(() => setIndexedDbFailed(true));
+      }
+    }
+    return () => { active = false; };
+  }, []);
 
   function updateProject(projectId: string, updater: (current: Project) => Project) {
     setWorkspace((current) => ({
@@ -186,41 +237,47 @@ function App() {
     if (!project || files.length === 0) return;
 
     const added: FileDataSource[] = [];
+    const replacements = new Map<string, FileDataSource>();
     let reattached = 0;
     for (const file of files) {
       const lastModified = new Date(file.lastModified).toISOString();
-      const existing = project.sources.find(
+      const existing = [...project.sources, ...added].find(
         (source) => source.name === file.name && source.size === file.size && source.lastModified === lastModified,
       );
       if (existing) {
-        fileObjectsRef.current.set(existing.id, file);
+        replacements.set(existing.id, new FileDataSource(
+          existing.id,
+          existing.name,
+          existing.size,
+          existing.lastModified,
+          existing.addedAt,
+          file,
+        ));
         reattached += 1;
         continue;
       }
       const id = `source-${globalThis.crypto?.randomUUID?.() ?? Date.now()}`;
-      fileObjectsRef.current.set(id, file);
       added.push(new FileDataSource(
         id,
         file.name,
         file.size,
         lastModified,
         new Date().toISOString(),
+        file,
       ));
     }
 
-    if (added.length > 0) {
+    if (added.length > 0 || reattached > 0) {
       updateProject(project.id, (current) => ({
         ...current,
         updatedAt: new Date().toISOString(),
-        sources: [...current.sources, ...added],
+        sources: [...current.sources.map((source) => replacements.get(source.id) ?? source), ...added],
         analysis: {
           ...current.analysis,
-          isStale: current.analysis.result !== null,
+          isStale: added.length > 0 ? current.analysis.result !== null : current.analysis.isStale,
           error: null,
         },
       }));
-    } else {
-      setWorkspace((current) => ({ ...current }));
     }
 
     const messages: string[] = [];
@@ -233,35 +290,82 @@ function App() {
   }
 
   async function analyzeProject() {
-    if (!project || project.sources.length === 0) return;
+    if (!project || project.sources.length === 0 || project.analysis.status === 'running') return;
+    const projectId = project.id;
+    const sources = [...project.sources];
+    const isDemo = project.isDemo;
+    const attemptedAt = new Date().toISOString();
+    setNotice(null);
+    setAnalysisProgress(initialAnalysisProgress(sources.length));
+    updateProject(projectId, (current) => ({
+      ...current,
+      analysis: { ...current.analysis, status: 'running', error: null, lastAttemptAt: attemptedAt },
+    }));
     try {
-      const result = await analyzer.analyze([...project.sources]);
+      const result = isDemo
+        ? createStaticVoIPAnalyzeResult(sources)
+        : await analyzer.analyze(sources, (progress) => setAnalysisProgress(progress));
+      if (!isDemo) {
+        setAnalysisProgress((current) => ({
+          ...(current ?? initialAnalysisProgress(sources.length)),
+          phase: 'saving',
+          calls: result.signalling.sip.calls.length,
+          flows: result.media.rtpFlows.length,
+        }));
+        try {
+          await saveAnalysisResult(projectId, result);
+          setIndexedDbFailed(false);
+        } catch {
+          setIndexedDbFailed(true);
+          throw new Error(t('analysis.resultStorageFailed'));
+        }
+      }
       const now = new Date().toISOString();
-      updateProject(project.id, (current) => ({
-        ...current,
-        updatedAt: now,
-        analysis: {
-          status: 'succeeded',
-          lastAnalyzedAt: now,
-          lastAttemptAt: now,
-          isStale: false,
-          error: null,
-          result,
-        },
-      }));
-      setNotice({ type: 'success', message: t('notifications.staticResultReady') });
+      updateProject(projectId, (current) => {
+        const sourcesUnchanged = current.sources.length === sources.length
+          && current.sources.every((source, index) => source.id === sources[index].id);
+        return {
+          ...current,
+          updatedAt: now,
+          analysis: {
+            status: 'succeeded',
+            lastAnalyzedAt: now,
+            lastAttemptAt: attemptedAt,
+            isStale: !sourcesUnchanged,
+            error: null,
+            result,
+            resultRef: isDemo ? undefined : 'indexeddb',
+          },
+        };
+      });
+      const warningCount = result.diagnostics.filter((item) => item.severity !== 'info').length;
+      const message = isDemo
+        ? t('notifications.demoRefreshed')
+        : warningCount > 0
+          ? t('notifications.analysisReadyWithWarnings', { count: warningCount })
+          : t('notifications.analysisReady');
+      setNotice({ type: warningCount > 0 ? 'warning' : 'success', message });
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      updateProject(project.id, (current) => ({
+      let message = error instanceof Error ? error.message : String(error);
+      if (error instanceof FileContentUnavailableError) {
+        message = t('analysis.fileContentUnavailable', { name: error.sourceName });
+      } else if (error instanceof CaptureParseError) {
+        if (error.code === 'unsupported-capture-format') message = t('analysis.unsupportedCapture', { name: error.sourceName });
+        else if (error.code === 'invalid-capture-header') message = t('analysis.invalidCapture', { name: error.sourceName, reason: error.message });
+        else message = t('analysis.captureReadFailed', { name: error.sourceName, reason: error.message });
+      }
+      updateProject(projectId, (current) => ({
         ...current,
         analysis: {
           ...current.analysis,
           status: 'failed',
           error: message,
-          lastAttemptAt: new Date().toISOString(),
+          lastAttemptAt: attemptedAt,
         },
       }));
       setNotice({ type: 'warning', message: t('notifications.analysisFailed') });
+    } finally {
+      setAnalysisProgress(null);
     }
   }
 
@@ -298,6 +402,8 @@ function App() {
         style={{ display: 'none' }}
       />
 
+      <AnalysisProgressDialog progress={analysisProgress} />
+
       <Snackbar
         open={Boolean(notice)}
         autoHideDuration={4500}
@@ -318,6 +424,60 @@ function App() {
         </Alert>
       </Snackbar>
     </Box>
+  );
+}
+
+function AnalysisProgressDialog({ progress }: { progress: AnalysisProgress | null }) {
+  const { t } = useTranslation();
+  if (!progress) return null;
+  const phaseLabel = (() => {
+    switch (progress.phase) {
+      case 'reading': return t('progress.phaseReading');
+      case 'decoding': return t('progress.phaseDecoding');
+      case 'signalling': return t('progress.phaseSignalling');
+      case 'media': return t('progress.phaseMedia');
+      case 'saving': return t('progress.phaseSaving');
+      case 'complete': return t('progress.phaseComplete');
+    }
+  })();
+  const progressValue = progress.phase === 'reading'
+    ? progress.filesTotal > 0 ? progress.filesCompleted / progress.filesTotal * 100 : 0
+    : progress.phase === 'decoding'
+      ? progress.packetsTotal !== null && progress.packetsTotal > 0 ? progress.packetsProcessed / progress.packetsTotal * 100 : 0
+      : progress.phase === 'complete' || progress.phase === 'saving' ? 100 : null;
+  const locale = localeTagFor(i18n.resolvedLanguage ?? i18n.language);
+  const number = (value: number) => value.toLocaleString(locale);
+
+  return (
+    <Dialog
+      open
+      fullWidth
+      maxWidth="sm"
+      onClose={() => undefined}
+      aria-labelledby="analysis-progress-title"
+      aria-describedby="analysis-progress-description"
+      aria-busy="true"
+    >
+      <DialogTitle id="analysis-progress-title">{t('progress.title')}</DialogTitle>
+      <DialogContent>
+        <Stack spacing={2.2} sx={{ py: 1 }}>
+          <Typography id="analysis-progress-description" component="p">{t('progress.blockingDescription')}</Typography>
+          <Typography component="strong">{phaseLabel}</Typography>
+          <LinearProgress
+            variant={progressValue === null ? 'indeterminate' : 'determinate'}
+            value={progressValue ?? undefined}
+            aria-label={t('progress.title')}
+          />
+          <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5, m: 0 }}>
+            <Box><Typography component="dt">{t('progress.filesCompleted')}</Typography><Typography component="dd" sx={{ m: 0 }}>{number(progress.filesCompleted)} / {number(progress.filesTotal)}</Typography></Box>
+            <Box><Typography component="dt">{t('progress.packetsRead')}</Typography><Typography component="dd" sx={{ m: 0 }}>{number(progress.packetsRead)}</Typography></Box>
+            <Box><Typography component="dt">{t('progress.packetsProcessed')}</Typography><Typography component="dd" sx={{ m: 0 }}>{number(progress.packetsProcessed)}{progress.packetsTotal !== null ? ` / ${number(progress.packetsTotal)}` : ''}</Typography></Box>
+            <Box><Typography component="dt">{t('progress.results')}</Typography><Typography component="dd" sx={{ m: 0 }}>{t('progress.resultCounts', { calls: progress.calls, flows: progress.flows })}</Typography></Box>
+          </Box>
+          {progress.currentSourceName && <Typography component="small">{t('progress.currentFile', { name: progress.currentSourceName })}</Typography>}
+        </Stack>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -520,11 +680,11 @@ function Workspace({ project, selection, storageError, onAnalyze, onClose, onSel
                 className="button-primary"
                 variant="contained"
                 onClick={onAnalyze}
-                disabled={project.sources.length === 0}
+                disabled={project.sources.length === 0 || project.analysis.status === 'running'}
                 title={project.sources.length === 0 ? t('workspace.addSourceFirst') : t('workspace.analyzeProject')}
                 startIcon={<PlayArrowIcon />}
               >
-                {t('common.analyze')}
+                {project.analysis.status === 'running' ? t('common.analyzing') : t('common.analyze')}
               </Button>
               <Button className="button-secondary" variant="outlined" color="inherit" onClick={onClose} startIcon={<CloseIcon />}>{t('common.close')}</Button>
             </Stack>
@@ -540,6 +700,7 @@ function Workspace({ project, selection, storageError, onAnalyze, onClose, onSel
 
         <Box component="main" className="workspace-content">
           {analysisError && <Alert className="analysis-alert" severity="warning" icon={<ErrorOutlineIcon />}>{analysisError}</Alert>}
+          <AnalysisDiagnostics project={project} />
           {selection.section === 'sources' && <SourcesView project={project} onAddFiles={onAddFiles} />}
           {selection.section === 'sip' && (
             selectedCall ? <SipCallDetail call={selectedCall} onBack={() => onSelect('sip')} /> : <SipOverview calls={projectCalls(project)} onSelect={(id) => onSelect('sip', id)} />
@@ -550,6 +711,65 @@ function Workspace({ project, selection, storageError, onAnalyze, onClose, onSel
         </Box>
       </Box>
     </Box>
+  );
+}
+
+function AnalysisDiagnostics({ project }: { project: Project }) {
+  const { t } = useTranslation();
+  const diagnostics = project.analysis.result?.diagnostics ?? [];
+  if (diagnostics.length === 0) return null;
+
+  function localize(diagnostic: AnalysisDiagnostic): string {
+    switch (diagnostic.code) {
+      case 'capture.truncated': return t('diagnostics.captureTruncated');
+      case 'capture.invalid': return t('diagnostics.captureInvalid');
+      case 'capture.unsupported': return t('diagnostics.captureUnsupported');
+      case 'packet.unsupportedLink': return t('diagnostics.unsupportedLink');
+      case 'packet.unsupportedNetwork': return t('diagnostics.unsupportedNetwork');
+      case 'packet.unsupportedTransport': return t('diagnostics.unsupportedTransport');
+      case 'packet.truncated': return t('diagnostics.packetTruncated');
+      case 'packet.invalid': return t('diagnostics.packetInvalid');
+      case 'packet.fragmented': return t('diagnostics.packetFragmented');
+      case 'sip.invalid': return t('diagnostics.sipInvalid');
+      case 'sip.missingCallId': return t('diagnostics.sipMissingCallId');
+      case 'sip.invalidContentLength': return t('diagnostics.sipInvalidContentLength');
+      case 'sip.truncatedBody': return t('diagnostics.sipTruncatedBody');
+      case 'sip.trailingData': return t('diagnostics.sipTrailingData');
+      case 'rtp.invalid': return t('diagnostics.rtpInvalid');
+      case 'rtp.lowConfidence': return t('diagnostics.rtpLowConfidence');
+      case 'tcp.gap': return t('diagnostics.tcpGap');
+      case 'tcp.incompleteMessage': return t('diagnostics.tcpIncompleteMessage');
+      case 'tcp.overlapConflict': return t('diagnostics.tcpOverlapConflict');
+      case 'tcp.streamTooLarge': return t('diagnostics.tcpStreamTooLarge');
+      case 'diagnostics.overflow': return t('diagnostics.overflow');
+      default: return diagnostic.message;
+    }
+  }
+
+  const severity = diagnostics.some((item) => item.severity === 'error')
+    ? 'error' as const
+    : diagnostics.some((item) => item.severity === 'warning') ? 'warning' as const : 'info' as const;
+  return (
+    <Alert severity={severity} className="analysis-alert">
+      <Typography component="strong">{t('analysis.diagnosticsTitle', { count: diagnostics.length })}</Typography>
+      <Box component="ul" sx={{ mb: 0, pl: 2.5 }}>
+        {diagnostics.slice(0, 12).map((diagnostic, index) => {
+          const sourceName = project.sources.find((source) => source.id === diagnostic.sourceId)?.name ?? diagnostic.sourceId;
+          const context = [
+            sourceName,
+            diagnostic.packetIndex === undefined ? null : t('analysis.packetNumber', { number: diagnostic.packetIndex + 1 }),
+            diagnostic.byteOffset === undefined ? null : t('analysis.byteOffset', { offset: diagnostic.byteOffset }),
+          ].filter(Boolean).join(' · ');
+          return (
+            <Box component="li" key={`${diagnostic.code}-${diagnostic.sourceId}-${diagnostic.packetIndex ?? 'file'}-${index}`} sx={{ mt: 0.5 }}>
+              <Typography component="span">{localize(diagnostic)}</Typography>
+              <Typography component="small" sx={{ display: 'block' }}>{context}</Typography>
+            </Box>
+          );
+        })}
+      </Box>
+      {diagnostics.length > 12 && <Typography component="small">{t('analysis.moreDiagnostics', { count: diagnostics.length - 12 })}</Typography>}
+    </Alert>
   );
 }
 
@@ -602,10 +822,10 @@ function SourcesView({ project, onAddFiles }: SourcesViewProps) {
               <TableHead><TableRow><TableCell>{t('sources.fileName')}</TableCell><TableCell>{t('sources.size')}</TableCell><TableCell>{t('sources.modifiedAt')}</TableCell><TableCell>{t('sources.contentState')}</TableCell></TableRow></TableHead>
               <TableBody>
                 {project.sources.map((source) => {
-                  // UI projection only; real per-source analysis transitions are not implemented.
                   const isAnalyzed = Boolean(
                     project.analysis.status === 'succeeded'
                     && lastAnalyzedAt
+                    && project.analysis.result?.sourceIds.includes(source.id)
                     && new Date(source.addedAt).getTime() <= new Date(lastAnalyzedAt).getTime(),
                   );
                   return (
@@ -704,7 +924,13 @@ function SipCallDetail({ call, onBack }: { call: SipCall; onBack: () => void }) 
                   <Typography className="network-arrow" component="span">{message.transport.protocol}<ArrowForwardIcon /></Typography>
                   <Typography component="span">{endpoint(message.transport.destinationAddress, message.transport.destinationPort)}</Typography>
                 </Box>
-                <Box className="message-context"><Typography component="span">{t('sip.capturedAt', { time: message.time })}</Typography><Typography component="span">{t('sip.source', { source: message.sourceId })}</Typography></Box>
+                <Box className="message-context">
+                  <Typography component="span" title={message.timestamp}>{t('sip.capturedAt', { time: message.time })}</Typography>
+                  <Typography component="span">{t('sip.source', { source: message.sourceId })}</Typography>
+                  {message.packetIndex !== undefined && <Typography component="span">{t('analysis.packetNumber', { number: message.packetIndex + 1 })}</Typography>}
+                  {message.byteOffset !== undefined && <Typography component="span">{t('analysis.byteOffset', { offset: message.byteOffset })}</Typography>}
+                  {message.packetReferences && <Typography component="span">{t('sip.tcpSegments', { count: message.packetReferences.length })}</Typography>}
+                </Box>
               </Box>
               <Box component="section">
                 <Typography component="h2">{t('sip.headers')}</Typography>
@@ -763,7 +989,8 @@ function MediaDetail({ flow, onBack }: { flow: RtpFlow; onBack: () => void }) {
         <Paper variant="outlined"><Typography component="dt">{t('media.packetCount')}</Typography><Typography component="dd">{flow.packetCount.toLocaleString()}<Typography component="small">{t('media.packets')}</Typography></Typography></Paper>
         <Paper variant="outlined"><Typography component="dt">{t('media.totalSize')}</Typography><Typography component="dd">{formatBytes(flow.totalBytes)}<Typography component="small">{flow.totalBytes.toLocaleString()} B</Typography></Typography></Paper>
         <Paper variant="outlined"><Typography component="dt">{t('media.payloadTypes')}</Typography><Typography component="dd">{flow.payloadTypes.join(', ')}<Typography component="small">{t('counts.payloadTypes', { count: flow.payloadTypes.length })}</Typography></Typography></Paper>
-        <Paper variant="outlined"><Typography component="dt">{t('media.csrc')}</Typography><Typography className="mono metric-ssrc" component="dd">{csrcs[0] ?? '—'}<Typography component="small">{t('counts.csrcs', { count: csrcs.length })}</Typography></Typography></Paper>
+        <Paper variant="outlined"><Typography component="dt">{t('media.ssrc')}</Typography><Typography className="mono metric-ssrc" component="dd">{(flow.ssrcs ?? []).join(', ') || '—'}<Typography component="small">{t('counts.ssrcs', { count: (flow.ssrcs ?? []).length })}</Typography></Typography></Paper>
+        <Paper variant="outlined"><Typography component="dt">{t('media.csrc')}</Typography><Typography className="mono metric-ssrc" component="dd">{csrcs.join(', ') || '—'}<Typography component="small">{t('counts.csrcs', { count: csrcs.length })}</Typography></Typography></Paper>
       </Box>
 
       <Paper variant="outlined" className="tuple-panel">

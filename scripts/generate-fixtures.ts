@@ -1,0 +1,31 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import {
+  allCallPackets,
+  negativePackets,
+  pcap,
+  pcapng,
+  primaryRtpPackets,
+  sipPackets,
+  sipTcpPackets,
+  tcpNegativePackets,
+  truncatedRecordPcap,
+} from '../tests/fixture-builder';
+
+const output = path.resolve('tests/fixtures');
+mkdirSync(output, { recursive: true });
+const calls = sipPackets();
+const media = primaryRtpPackets();
+const files: Record<string, Buffer> = {
+  'sip-rtp.pcap': pcap(allCallPackets()),
+  'sip-rtp.pcapng': pcapng(allCallPackets()),
+  'multi-a.pcap': pcap([calls[0], media[0]]),
+  'multi-b.pcap': pcap([...calls.slice(1), ...media.slice(1)]),
+  'negative.pcap': pcap(negativePackets()),
+  'truncated-record.pcap': truncatedRecordPcap(),
+  'sip-tcp.pcap': pcap(sipTcpPackets()),
+  'sip-tcp.pcapng': pcapng(sipTcpPackets()),
+  'tcp-negative.pcap': pcap(tcpNegativePackets()),
+};
+for (const [name, bytes] of Object.entries(files)) writeFileSync(path.join(output, name), bytes);
+console.log(`Generated ${Object.keys(files).length} fixtures in ${output}`);
