@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ChangeEvent, FormEvent, PropsWithChildren } from 'react';
+import type {
+  ChangeEvent,
+  FormEvent,
+  KeyboardEvent as ReactKeyboardEvent,
+  PointerEvent as ReactPointerEvent,
+  PropsWithChildren,
+} from 'react';
 import {
   Alert,
   AppBar,
@@ -583,14 +589,50 @@ interface WorkspaceProps {
   onAddFiles: () => void;
 }
 
+const DEFAULT_SIDEBAR_WIDTH = 272;
+
 function Workspace({ project, selection, storageError, onAnalyze, onClose, onSelect, onAddFiles }: WorkspaceProps) {
   const { t } = useTranslation();
   const selectedCall = projectCalls(project).find((call) => call.id === selection.itemId);
   const selectedFlow = projectFlows(project).find((flow) => fiveTupleKey(flow.fiveTuple) === selection.itemId);
   const analysisError = project.analysis.error;
+  const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SIDEBAR_WIDTH);
+  const [isSidebarResizing, setIsSidebarResizing] = useState(false);
+  const sidebarResize = useRef<{ pointerId: number; startX: number; startWidth: number } | null>(null);
+
+  function startSidebarResize(event: ReactPointerEvent<HTMLDivElement>): void {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    sidebarResize.current = { pointerId: event.pointerId, startX: event.clientX, startWidth: sidebarWidth };
+    setIsSidebarResizing(true);
+  }
+
+  function resizeSidebar(event: ReactPointerEvent<HTMLDivElement>): void {
+    const resize = sidebarResize.current;
+    if (!resize || resize.pointerId !== event.pointerId) return;
+    setSidebarWidth(Math.max(0, Math.round(resize.startWidth + event.clientX - resize.startX)));
+  }
+
+  function stopSidebarResize(event: ReactPointerEvent<HTMLDivElement>): void {
+    if (sidebarResize.current?.pointerId !== event.pointerId) return;
+    sidebarResize.current = null;
+    setIsSidebarResizing(false);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+  }
+
+  function resizeSidebarWithKeyboard(event: ReactKeyboardEvent<HTMLDivElement>): void {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    const step = event.shiftKey ? 32 : 8;
+    setSidebarWidth((current) => Math.max(0, current + (event.key === 'ArrowRight' ? step : -step)));
+  }
 
   return (
-    <Box className="workspace">
+    <Box
+      className={`workspace ${isSidebarResizing ? 'is-resizing-sidebar' : ''}`}
+      style={{ gridTemplateColumns: `${sidebarWidth}px minmax(0, 1fr)` }}
+    >
       <Box component="aside" className="sidebar">
         <Box className="sidebar-brand"><Brand /></Box>
         <Box className="sidebar-project">
@@ -666,6 +708,22 @@ function Workspace({ project, selection, storageError, onAnalyze, onClose, onSel
           <Box className={`storage-dot ${storageError ? 'has-error' : ''}`} />
           {storageError ? t('workspace.storageUnavailable') : t('workspace.storageSaved')}
         </Box>
+        <Box
+          className={`sidebar-resizer ${isSidebarResizing ? 'is-active' : ''}`}
+          role="separator"
+          aria-label={t('workspace.resizeSidebar')}
+          aria-orientation="vertical"
+          aria-valuenow={sidebarWidth}
+          title={t('workspace.resizeSidebar')}
+          tabIndex={0}
+          data-testid="sidebar-resizer"
+          onPointerDown={startSidebarResize}
+          onPointerMove={resizeSidebar}
+          onPointerUp={stopSidebarResize}
+          onPointerCancel={stopSidebarResize}
+          onLostPointerCapture={stopSidebarResize}
+          onKeyDown={resizeSidebarWithKeyboard}
+        />
       </Box>
 
       <Box component="section" className="workspace-main">
@@ -980,7 +1038,13 @@ function MediaOverview({ flows, onSelect }: { flows: RtpFlow[]; onSelect: (id: s
             {flows.map((flow) => (
               <ListItemButton className="entity-row" key={fiveTupleKey(flow.fiveTuple)} onClick={() => onSelect(fiveTupleKey(flow.fiveTuple))}>
                 <Box className="entity-icon media"><GraphicEqIcon fontSize="small" /></Box>
-                <Box className="entity-main"><Typography className="mono" component="strong">{tupleText(flow.fiveTuple)}</Typography><Typography component="span">PT {flow.payloadTypes.join(', ')} · CSRC {(flow.csrcs ?? []).join(', ') || '—'}</Typography></Box>
+                <Box className="entity-main">
+                  <Typography className="mono" component="strong">{tupleText(flow.fiveTuple)}</Typography>
+                  <Typography component="span">
+                    PT {flow.payloadTypes.join(', ')}
+                    {flow.csrcs.length > 0 && ` · CSRC ${flow.csrcs.join(', ')}`}
+                  </Typography>
+                </Box>
                 <Box className="entity-meta"><Typography component="strong">{flow.packetCount.toLocaleString()}</Typography><Typography component="small">{t('media.packets')}</Typography></Box>
                 <ChevronRightIcon fontSize="small" />
               </ListItemButton>
@@ -1009,8 +1073,9 @@ function MediaDetail({ flow, onBack }: { flow: RtpFlow; onBack: () => void }) {
         <Paper variant="outlined"><Typography component="dt">{t('media.packetCount')}</Typography><Typography component="dd">{flow.packetCount.toLocaleString()}<Typography component="small">{t('media.packets')}</Typography></Typography></Paper>
         <Paper variant="outlined"><Typography component="dt">{t('media.totalSize')}</Typography><Typography component="dd">{formatBytes(flow.totalBytes)}<Typography component="small">{flow.totalBytes.toLocaleString()} B</Typography></Typography></Paper>
         <Paper variant="outlined"><Typography component="dt">{t('media.payloadTypes')}</Typography><Typography component="dd">{flow.payloadTypes.join(', ')}<Typography component="small">{t('counts.payloadTypes', { count: flow.payloadTypes.length })}</Typography></Typography></Paper>
-        <Paper variant="outlined"><Typography component="dt">{t('media.ssrc')}</Typography><Typography className="mono metric-ssrc" component="dd">{(flow.ssrcs ?? []).join(', ') || '—'}<Typography component="small">{t('counts.ssrcs', { count: (flow.ssrcs ?? []).length })}</Typography></Typography></Paper>
-        <Paper variant="outlined"><Typography component="dt">{t('media.csrc')}</Typography><Typography className="mono metric-ssrc" component="dd">{csrcs.join(', ') || '—'}<Typography component="small">{t('counts.csrcs', { count: csrcs.length })}</Typography></Typography></Paper>
+        {csrcs.length > 0 && (
+          <Paper variant="outlined"><Typography component="dt">{t('media.csrc')}</Typography><Typography className="mono metric-csrc" component="dd">{csrcs.join(', ')}<Typography component="small">{t('counts.csrcs', { count: csrcs.length })}</Typography></Typography></Paper>
+        )}
       </Box>
 
       <Paper variant="outlined" className="tuple-panel">

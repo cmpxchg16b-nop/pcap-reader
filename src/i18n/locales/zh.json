@@ -83,7 +83,8 @@
     "notAnalyzed": "尚未完成分析",
     "analyzedAt": "分析于 {{date}}",
     "stale": "数据源已变更，需要重新分析",
-    "demoOnly": "演示数据"
+    "demoOnly": "演示数据",
+    "resizeSidebar": "拖拽调整侧边栏宽度"
   },
   "analysis": {
     "fileContentUnavailable": "文件“{{name}}”的内容已不可用，请重新选择该文件后再分析。",

@@ -83,7 +83,8 @@
     "notAnalyzed": "No completed analysis yet",
     "analyzedAt": "Analyzed {{date}}",
     "stale": "Data sources changed; analysis needs updating",
-    "demoOnly": "Demo data"
+    "demoOnly": "Demo data",
+    "resizeSidebar": "Drag to resize the sidebar"
   },
   "analysis": {
     "fileContentUnavailable": "The content of \"{{name}}\" is no longer available. Select it again before analyzing.",
