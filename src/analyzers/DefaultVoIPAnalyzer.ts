@@ -1,4 +1,5 @@
 import type { VoIPAnalyzer } from './VoIPAnalyzer';
+import { fiveTupleKey } from './types';
 import type { DataSource, FiveTuple, VoIPAnalyzeResult } from './types';
 
 const callOneNetwork: FiveTuple = {
@@ -7,6 +8,21 @@ const callOneNetwork: FiveTuple = {
   sourcePort: 5060,
   destinationAddress: '192.168.1.224',
   destinationPort: 5060,
+};
+
+const flowOneTuple: FiveTuple = {
+  protocol: 'UDP', sourceAddress: '192.168.1.147', sourcePort: 4000,
+  destinationAddress: '192.168.1.224', destinationPort: 6000,
+};
+
+const flowTwoTuple: FiveTuple = {
+  protocol: 'UDP', sourceAddress: '192.168.1.224', sourcePort: 6000,
+  destinationAddress: '192.168.1.147', destinationPort: 4000,
+};
+
+const flowThreeTuple: FiveTuple = {
+  protocol: 'UDP', sourceAddress: '192.168.1.201', sourcePort: 5010,
+  destinationAddress: '192.168.1.224', destinationPort: 6010,
 };
 
 const STATIC_RESULT: VoIPAnalyzeResult = {
@@ -133,19 +149,22 @@ const STATIC_RESULT: VoIPAnalyzeResult = {
   media: {
     rtpFlows: [
       {
-        id: 'flow-demo-1',
-        fiveTuple: { protocol: 'UDP', sourceAddress: '192.168.1.147', sourcePort: 4000, destinationAddress: '192.168.1.224', destinationPort: 6000 },
-        packetCount: 940, totalBytes: 161680, payloadTypes: [8], ssrcs: ['0x31A9C240'],
+        id: fiveTupleKey(flowOneTuple),
+        fiveTuple: flowOneTuple,
+        packetCount: 940, totalBytes: 161680, payloadTypes: [8],
+        ssrcs: ['0x31A9C240'], csrcs: [],
       },
       {
-        id: 'flow-demo-2',
-        fiveTuple: { protocol: 'UDP', sourceAddress: '192.168.1.224', sourcePort: 6000, destinationAddress: '192.168.1.147', destinationPort: 4000 },
-        packetCount: 932, totalBytes: 160304, payloadTypes: [8], ssrcs: ['0x78B21D0F'],
+        id: fiveTupleKey(flowTwoTuple),
+        fiveTuple: flowTwoTuple,
+        packetCount: 932, totalBytes: 160304, payloadTypes: [8],
+        ssrcs: ['0x78B21D0F'], csrcs: [],
       },
       {
-        id: 'flow-demo-3',
-        fiveTuple: { protocol: 'UDP', sourceAddress: '192.168.1.201', sourcePort: 5010, destinationAddress: '192.168.1.224', destinationPort: 6010 },
-        packetCount: 121, totalBytes: 21780, payloadTypes: [0, 101], ssrcs: ['0x02B7D91A'],
+        id: fiveTupleKey(flowThreeTuple),
+        fiveTuple: flowThreeTuple,
+        packetCount: 121, totalBytes: 21780, payloadTypes: [0, 101],
+        ssrcs: ['0x02B7D91A'], csrcs: [],
       },
     ],
   },

@@ -45,9 +45,9 @@
     "payloadTypes": "{{count}} PTs",
     "payloadTypes_one": "{{count}} PT",
     "payloadTypes_other": "{{count}} PTs",
-    "ssrcs": "{{count}} identifiers",
-    "ssrcs_one": "{{count}} identifier",
-    "ssrcs_other": "{{count}} identifiers"
+    "csrcs": "{{count}} identifiers",
+    "csrcs_one": "{{count}} identifier",
+    "csrcs_other": "{{count}} identifiers"
   },
   "launcher": {
     "kicker": "PROJECT WORKSPACE",
@@ -126,7 +126,7 @@
     "packets": "packets",
     "totalSize": "Total size",
     "payloadTypes": "Payload Type",
-    "ssrc": "SSRC",
+    "csrc": "CSRC",
     "fiveTuple": "Five-tuple",
     "protocol": "Protocol",
     "sourceAddress": "Source address",

@@ -45,9 +45,9 @@
     "payloadTypes": "{{count}} 种 PT",
     "payloadTypes_one": "{{count}} 种 PT",
     "payloadTypes_other": "{{count}} 种 PT",
-    "ssrcs": "{{count}} 个标识",
-    "ssrcs_one": "{{count}} 个标识",
-    "ssrcs_other": "{{count}} 个标识"
+    "csrcs": "{{count}} 个标识",
+    "csrcs_one": "{{count}} 个标识",
+    "csrcs_other": "{{count}} 个标识"
   },
   "launcher": {
     "kicker": "PROJECT WORKSPACE",
@@ -126,7 +126,7 @@
     "packets": "数据包",
     "totalSize": "总大小",
     "payloadTypes": "Payload Type",
-    "ssrc": "SSRC",
+    "csrc": "CSRC",
     "fiveTuple": "五元组",
     "protocol": "传输协议",
     "sourceAddress": "源地址",

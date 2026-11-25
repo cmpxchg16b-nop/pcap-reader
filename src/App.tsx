@@ -52,7 +52,7 @@ import LanguageSwitcher from './components/LanguageSwitcher';
 import i18n, { localeTagFor } from './i18n';
 import { DefaultVoIPAnalyzer } from './analyzers/DefaultVoIPAnalyzer';
 import type { VoIPAnalyzer } from './analyzers/VoIPAnalyzer';
-import { FileDataSource } from './analyzers/types';
+import { FileDataSource, fiveTupleKey } from './analyzers/types';
 import type { FiveTuple, RtpFlow, SipCall } from './analyzers/types';
 import { STORAGE_KEY, createProject, loadWorkspace } from './workspace-data';
 import type {
@@ -425,7 +425,7 @@ interface WorkspaceProps {
 function Workspace({ project, selection, storageError, onAnalyze, onClose, onSelect, onAddFiles }: WorkspaceProps) {
   const { t } = useTranslation();
   const selectedCall = projectCalls(project).find((call) => call.id === selection.itemId);
-  const selectedFlow = projectFlows(project).find((flow) => flow.id === selection.itemId);
+  const selectedFlow = projectFlows(project).find((flow) => fiveTupleKey(flow.fiveTuple) === selection.itemId);
   const analysisError = project.analysis.error;
 
   return (
@@ -475,18 +475,25 @@ function Workspace({ project, selection, storageError, onAnalyze, onClose, onSel
             </ListItemButton>
             <Box className="nav-tree-items media-tree">
               <List disablePadding>
-                {projectFlows(project).map((flow) => (
-                  <ListItemButton
-                    dense
-                    key={flow.id}
-                    className="tree-item"
-                    selected={selection.section === 'media' && selection.itemId === flow.id}
-                    onClick={() => onSelect('media', flow.id)}
-                    title={tupleText(flow.fiveTuple)}
-                  >
-                    <RadioIcon sx={{ fontSize: 13 }} /><Typography component="span">{endpoint(flow.fiveTuple.sourceAddress, flow.fiveTuple.sourcePort)}</Typography><ChevronRightIcon sx={{ fontSize: 12 }} />
-                  </ListItemButton>
-                ))}
+                {projectFlows(project).map((flow) => {
+                  const key = fiveTupleKey(flow.fiveTuple);
+                  return (
+                    <ListItemButton
+                      dense
+                      key={key}
+                      className="tree-item"
+                      selected={selection.section === 'media' && selection.itemId === key}
+                      onClick={() => onSelect('media', key)}
+                      title={tupleText(flow.fiveTuple)}
+                    >
+                      <RadioIcon sx={{ fontSize: 13 }} />
+                      <Typography component="span">
+                        {endpoint(flow.fiveTuple.sourceAddress, flow.fiveTuple.sourcePort)} → {endpoint(flow.fiveTuple.destinationAddress, flow.fiveTuple.destinationPort)}
+                      </Typography>
+                      <ChevronRightIcon sx={{ fontSize: 12 }} />
+                    </ListItemButton>
+                  );
+                })}
               </List>
             </Box>
           </List>
@@ -725,9 +732,9 @@ function MediaOverview({ flows, onSelect }: { flows: RtpFlow[]; onSelect: (id: s
         <Paper variant="outlined" className="entity-list">
           <List disablePadding>
             {flows.map((flow) => (
-              <ListItemButton className="entity-row" key={flow.id} onClick={() => onSelect(flow.id)}>
+              <ListItemButton className="entity-row" key={fiveTupleKey(flow.fiveTuple)} onClick={() => onSelect(fiveTupleKey(flow.fiveTuple))}>
                 <Box className="entity-icon media"><GraphicEqIcon fontSize="small" /></Box>
-                <Box className="entity-main"><Typography className="mono" component="strong">{tupleText(flow.fiveTuple)}</Typography><Typography component="span">PT {flow.payloadTypes.join(', ')} · SSRC {flow.ssrcs.join(', ')}</Typography></Box>
+                <Box className="entity-main"><Typography className="mono" component="strong">{tupleText(flow.fiveTuple)}</Typography><Typography component="span">PT {flow.payloadTypes.join(', ')} · CSRC {(flow.csrcs ?? []).join(', ') || '—'}</Typography></Box>
                 <Box className="entity-meta"><Typography component="strong">{flow.packetCount.toLocaleString()}</Typography><Typography component="small">{t('media.packets')}</Typography></Box>
                 <ChevronRightIcon fontSize="small" />
               </ListItemButton>
@@ -742,6 +749,7 @@ function MediaOverview({ flows, onSelect }: { flows: RtpFlow[]; onSelect: (id: s
 function MediaDetail({ flow, onBack }: { flow: RtpFlow; onBack: () => void }) {
   const { t } = useTranslation();
   const tuple = flow.fiveTuple;
+  const csrcs = flow.csrcs ?? [];
   return (
     <Box className="view detail-view">
       <Button className="back-button" color="inherit" onClick={onBack} startIcon={<ArrowBackIcon />}>{t('media.title')}</Button>
@@ -755,7 +763,7 @@ function MediaDetail({ flow, onBack }: { flow: RtpFlow; onBack: () => void }) {
         <Paper variant="outlined"><Typography component="dt">{t('media.packetCount')}</Typography><Typography component="dd">{flow.packetCount.toLocaleString()}<Typography component="small">{t('media.packets')}</Typography></Typography></Paper>
         <Paper variant="outlined"><Typography component="dt">{t('media.totalSize')}</Typography><Typography component="dd">{formatBytes(flow.totalBytes)}<Typography component="small">{flow.totalBytes.toLocaleString()} B</Typography></Typography></Paper>
         <Paper variant="outlined"><Typography component="dt">{t('media.payloadTypes')}</Typography><Typography component="dd">{flow.payloadTypes.join(', ')}<Typography component="small">{t('counts.payloadTypes', { count: flow.payloadTypes.length })}</Typography></Typography></Paper>
-        <Paper variant="outlined"><Typography component="dt">{t('media.ssrc')}</Typography><Typography className="mono metric-ssrc" component="dd">{flow.ssrcs[0]}<Typography component="small">{t('counts.ssrcs', { count: flow.ssrcs.length })}</Typography></Typography></Paper>
+        <Paper variant="outlined"><Typography component="dt">{t('media.csrc')}</Typography><Typography className="mono metric-ssrc" component="dd">{csrcs[0] ?? '—'}<Typography component="small">{t('counts.csrcs', { count: csrcs.length })}</Typography></Typography></Paper>
       </Box>
 
       <Paper variant="outlined" className="tuple-panel">

@@ -25,6 +25,17 @@ export interface FiveTuple {
   destinationPort: number;
 }
 
+/** Stable entity key for a directional flow; display text is not an identity. */
+export function fiveTupleKey(tuple: FiveTuple): string {
+  return JSON.stringify([
+    tuple.protocol,
+    tuple.sourceAddress,
+    tuple.sourcePort,
+    tuple.destinationAddress,
+    tuple.destinationPort,
+  ]);
+}
+
 export type MessageKind = 'request' | 'provisional' | 'success';
 
 export interface SignallingMessage {
@@ -63,7 +74,10 @@ export interface RtpFlow {
   packetCount: number;
   totalBytes: number;
   payloadTypes: number[];
+  /** Synchronization sources, distinct from contributing sources. */
   ssrcs: string[];
+  /** Contributing sources shown by the media summary. */
+  csrcs: string[];
 }
 
 export interface MediaAnalyzeResult {
