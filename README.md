@@ -30,6 +30,15 @@ pcap-reader 是一款用于分析和可视化 tcpdump / Wireshark 抓包数据�
 
 待定。
 
+## 本地运行
+
+```bash
+npm install
+npm run dev
+```
+
+当前仅包含 React + Vite 项目骨架和静态页面，尚未实现抓包解析与媒体播放功能。
+
 ## 参考链接
 
 - [Media Source Extensions API](https://developer.mozilla.org/en-US/docs/Web/API/Media_Source_Extensions_API)
