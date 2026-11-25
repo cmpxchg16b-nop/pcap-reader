@@ -7,6 +7,27 @@
       name="description"
       content="tcpdump / Wireshark 抓包信令数据分析及可视化工具"
     />
+    <script>
+      (function () {
+        var mode = 'dark';
+        try {
+          mode = window.localStorage.getItem('mui-mode') || 'dark';
+          try {
+            var parsed = JSON.parse(mode);
+            if (typeof parsed === 'string') mode = parsed;
+          } catch (_) {
+            // MUI stores plain string values; JSON parsing also tolerates quoted values.
+          }
+          if (['system', 'light', 'dark'].indexOf(mode) === -1) mode = 'dark';
+        } catch (_) {
+          // The default remains dark when browser storage is unavailable.
+        }
+        var resolved = mode === 'system'
+          ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+          : mode;
+        document.documentElement.dataset.muiColorScheme = resolved;
+      })();
+    </script>
     <title>pcap-reader</title>
   </head>
   <body>
