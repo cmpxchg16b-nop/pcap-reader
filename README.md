@@ -37,7 +37,7 @@ npm install
 npm run dev
 ```
 
-当前仅包含 React + Vite 项目骨架和静态页面，尚未实现抓包解析与媒体播放功能。
+当前提供项目创建、打开与关闭、文件元数据管理、SIP Call-ID 与 RTP 五元组详情的演示 UI，并使用 localStorage 持久化工作区。真实抓包解析、H.323 信令与媒体播放尚未实现。
 
 ## 参考链接
 
