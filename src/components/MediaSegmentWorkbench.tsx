@@ -152,7 +152,7 @@ export default function MediaSegmentWorkbench({ projectId, projectName, result, 
   }, [appliedTrack, appliedEventPt, companion, result.sourceIds, flow.sourceIds, key, bindings, segment]);
 
   function applyMapping() {
-    const mapping = selectedMapping;
+    const mapping = selectedMapping?.playable ? selectedMapping : undefined;
     const track: MediaTrackSelection | null = mapping ? {
       id: `manual:${projectId}:${segment.id}:${key}:${selectedSsrc}:${selectedPt}`,
       flowKey: key,
@@ -161,7 +161,7 @@ export default function MediaSegmentWorkbench({ projectId, projectName, result, 
       declaredPayloadType: mapping.declaredPayloadType,
       codecParameters: mapping.codecParameters,
       kind: mapping.mediaKind,
-      codec: mapping.codec,
+      codec: mapping.codec as MediaTrackSelection['codec'],
     } : null;
     const saved: MediaBinding[] = [];
     if (track && mapping) saved.push({
@@ -265,8 +265,8 @@ export default function MediaSegmentWorkbench({ projectId, projectName, result, 
           >
             <MenuItem value="">{t(mappingCandidates.length > 0 ? 'mapping.unmapped' : 'mapping.noSignallingCodec')}</MenuItem>
             {mappingCandidates.map((candidate) => (
-              <MenuItem key={candidate.key} value={candidate.key} data-declared-pt={candidate.declaredPayloadType} data-codec={candidate.codec}>
-                {candidateLabel(candidate)}
+              <MenuItem key={candidate.key} value={candidate.key} disabled={!candidate.playable} data-declared-pt={candidate.declaredPayloadType} data-codec={candidate.codec}>
+                {candidateLabel(candidate)}{!candidate.playable ? ` · ${t('mapping.playbackUnsupported')}` : ''}
               </MenuItem>
             ))}
           </TextField>
@@ -274,7 +274,7 @@ export default function MediaSegmentWorkbench({ projectId, projectName, result, 
             <MenuItem value="">{t('mapping.noEvent')}</MenuItem>
             {observedPayloadTypes.filter((item) => item !== selectedPt || !selectedMapping).map((item) => <MenuItem key={item} value={item}>{item}</MenuItem>)}
           </TextField>
-          <Button variant="outlined" onClick={applyMapping} disabled={!selectedMapping && eventPt === ''} data-testid="mapping-apply">{t(review ? 'mapping.confirm' : 'mapping.apply')}</Button>
+          <Button variant="outlined" onClick={applyMapping} disabled={(!selectedMapping || !selectedMapping.playable) && eventPt === ''} data-testid="mapping-apply">{t(review ? 'mapping.confirm' : 'mapping.apply')}</Button>
         </Stack>
       </Collapse>
       {appliedTrack?.kind === 'video' && (

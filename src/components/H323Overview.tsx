@@ -135,7 +135,7 @@ export default function H323Overview({ result, sources, selectedEventId, onSelec
       {viewMode === 'business' ? (
         <>
           <H323BusinessView
-            business={result?.signalling.h323.business ?? { endpoints: [], gatekeepers: [], registrations: [], calls: [], mediaSessions: [], events: [], issues: [] }}
+            business={result?.signalling.h323.business ?? { endpoints: [], gatekeepers: [], registrations: [], calls: [], capabilitySets: [], mediaSessions: [], events: [], issues: [] }}
             onEvidence={(id) => { setViewMode('layers'); onSelectEvent(id); }}
             onPlaySession={onPlaySession ?? setActiveSessionId}
           />

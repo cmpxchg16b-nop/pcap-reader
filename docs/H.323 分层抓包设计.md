@@ -2,7 +2,7 @@
 
 > 状态：长期设计，随实现与真实样例持续修订。
 > 当前实施状态：H.323-P1 已完成；业务模型、H.264 remux 播放与多容器导出已部分实施并通过真实样例验证；G.711 MSE 与剩余验收边界见 note 9 第 12 节。
-> 当前执行入口与实测记录：[H.323 业务模型、RTP remux 播放与媒体导出](../.ai/memories/9.md#12-实际执行结果)。
+> 当前执行入口与实测记录：[H.245 TCS 能力语义与 GenericCapability PT 映射](../.ai/memories/11.md)；既有业务、播放与导出验证见 note 9／10。
 > 最近更新：2026-11-26。
 
 ## 1. 文档目的
@@ -204,6 +204,8 @@ H.245 事件同时来自：
 消息类型应能同时表达 H.245 外层类别和具体选择支，例如 `request.terminalCapabilitySet`。TCS、主从确定和 OLC 的关键字段分别保留，不用一个“媒体协商成功”字段代替原始观察。
 
 能力交换、逻辑通道提议和逻辑通道确认是不同事实。第一阶段可以展示字段，不根据一条 TCS 或 OLC 直接生成“通话已接通”或“媒体双向正常”。
+
+当前实现把 TCS 作为带序号的能力表 delta 保存，按反向控制通道与序号配对 Ack／Reject，并保留 CapabilityDescriptor 的替代／同时能力关系。GenericCapability 根据 `capabilityIdentifier` 的 OID 识别实际编码；TCS Ack 只确认能力集接收，不代替 OLCAck。H.264 等动态 PT 由 OLC／OLCAck 确定，TCS 的电话事件能力可直接提供动态事件 PT，但必须与同呼叫、反方向的已确认音频通道共同关联 RTP。
 
 ### 6.5 RTP／RTCP
 

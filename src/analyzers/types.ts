@@ -319,7 +319,7 @@ export type VoIPAnalyzeResult = {
 };
 
 function emptyBusiness(): H323BusinessResult {
-  return { endpoints: [], gatekeepers: [], registrations: [], calls: [], mediaSessions: [], events: [], issues: [] };
+  return { endpoints: [], gatekeepers: [], registrations: [], calls: [], capabilitySets: [], mediaSessions: [], events: [], issues: [] };
 }
 
 /** Restore defaults at the persistence boundary; old saved results remain readable. */
@@ -332,7 +332,7 @@ export function withAnalysisResultDefaults(result: VoIPAnalyzeResult): VoIPAnaly
       sip: result.signalling?.sip ?? { calls: [] },
       h323: {
         events: h323?.events ?? [],
-        business: h323?.business ?? emptyBusiness(),
+        business: { ...emptyBusiness(), ...h323?.business },
       },
     },
     media: {

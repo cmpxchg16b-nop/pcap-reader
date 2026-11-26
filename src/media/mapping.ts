@@ -2,23 +2,69 @@ import type { MediaBinding, RtpFlow } from '../analyzers/types';
 import { fiveTupleKey } from '../analyzers/types';
 import type { MediaCodec, MediaTrackSelection } from './types';
 
-export function normalizeMediaCodec(value: string): MediaCodec | 'telephone-event' | undefined {
+/** Codecs recognized as signalling facts, independently of the remux/playback whitelist. */
+export type SignallingCodec = MediaCodec | 'G722' | 'G7221' | 'G723' | 'G728' | 'G729' | 'G729A' | 'G729B' | 'G729AB'
+  | 'GSM' | 'GSM-HR' | 'GSM-EFR' | 'AMR' | 'AMR-WB' | 'ILBC' | 'AAC' | 'L16' | 'CN'
+  | 'H261' | 'H263' | 'H263-1998' | 'H263-2000' | 'H265' | 'VP8' | 'VP9' | 'AV1' | 'telephone-event';
+
+export function normalizeSignallingCodec(value: string): SignallingCodec | undefined {
   const normalized = value.toLowerCase().replace(/[^a-z0-9]/g, '');
   if (normalized === 'telephoneevent') return 'telephone-event';
   if (['pcma', 'alaw', 'g711alaw64k', 'g711a'].includes(normalized)) return 'PCMA';
   if (['pcmu', 'ulaw', 'g711ulaw64k', 'g711u'].includes(normalized)) return 'PCMU';
   if (normalized === 'opus') return 'OPUS';
   if (normalized === 'h264' || normalized.startsWith('h264video') || normalized.startsWith('h264generic')) return 'H264';
+  if (['h265', 'hevc'].includes(normalized) || normalized.startsWith('h265video')) return 'H265';
+  if (normalized === 'h261' || normalized.startsWith('h261video')) return 'H261';
+  if (normalized === 'h263' || normalized.startsWith('h263video')) return 'H263';
+  if (normalized === 'h2631998' || normalized === 'h263plus' || normalized === 'h263p') return 'H263-1998';
+  if (normalized === 'h2632000' || normalized === 'h263plusplus' || normalized === 'h263pp') return 'H263-2000';
+  if (['g722', 'g72264k', 'g72256k', 'g72248k'].includes(normalized)) return 'G722';
+  if (normalized === 'g7221') return 'G7221';
+  if (normalized === 'g723' || normalized === 'g7231') return 'G723';
+  if (normalized === 'g728') return 'G728';
+  if (normalized === 'g729') return 'G729';
+  if (normalized === 'g729a' || normalized === 'g729annexa') return 'G729A';
+  if (normalized === 'g729b' || normalized === 'g729wannexb') return 'G729B';
+  if (normalized === 'g729ab' || normalized === 'g729annexawannexb') return 'G729AB';
+  if (normalized === 'gsm' || normalized === 'gsmfullrate') return 'GSM';
+  if (normalized === 'gsmhalfrate') return 'GSM-HR';
+  if (normalized === 'gsmenhancedfullrate' || normalized === 'gsmefr') return 'GSM-EFR';
+  if (normalized === 'amr' || normalized === 'amrnb') return 'AMR';
+  if (normalized === 'amrwb' || normalized === 'g7222') return 'AMR-WB';
+  if (normalized === 'ilbc') return 'ILBC';
+  if (['aac', 'aacld', 'mpeg4generic', 'mp4alatm'].includes(normalized)) return 'AAC';
+  if (normalized === 'l16') return 'L16';
+  if (normalized === 'cn' || normalized === 'rfc3389') return 'CN';
+  if (normalized === 'vp8' || normalized === 'vp9' || normalized === 'av1') return normalized.toUpperCase() as 'VP8' | 'VP9' | 'AV1';
   return undefined;
+}
+
+/** Only codecs with a real extraction/remux implementation may become playable track selections. */
+export function normalizeMediaCodec(value: string): MediaCodec | 'telephone-event' | undefined {
+  const codec = normalizeSignallingCodec(value);
+  if (codec === 'PCMA' || codec === 'PCMU' || codec === 'OPUS' || codec === 'H264' || codec === 'telephone-event') return codec;
+  return undefined;
+}
+
+/** Static RTP/AVP assignments relevant to H.245 data types (RFC 3551). */
+export function staticPayloadTypeForSignallingCodec(value: string): number | undefined {
+  const codec = normalizeSignallingCodec(value);
+  const assignments: Partial<Record<SignallingCodec, number>> = {
+    PCMU: 0, GSM: 3, G723: 4, PCMA: 8, G722: 9, G728: 15,
+    G729: 18, G729A: 18, G729B: 18, G729AB: 18, H261: 31, H263: 34,
+  };
+  return codec ? assignments[codec] : undefined;
 }
 
 export interface SignallingMappingCandidate {
   key: string;
   protocol?: MediaBinding['protocol'];
   declaredPayloadType: number;
-  codec: MediaCodec;
+  codec: SignallingCodec;
   mediaKind: 'audio' | 'video';
   codecParameters: string[];
+  playable: boolean;
   binding?: MediaBinding;
 }
 
@@ -33,7 +79,7 @@ export function signallingMappingCandidatesForFlow(flow: RtpFlow, ssrc: string, 
     if (binding.source !== 'automatic' || binding.negotiation !== 'accepted' || !binding.protocol
       || binding.flowKey !== flowKey || binding.ssrc !== ssrc || binding.declaredPayloadType === undefined
       || (binding.mediaKind !== 'audio' && binding.mediaKind !== 'video')) continue;
-    const codec = normalizeMediaCodec(binding.codec);
+    const codec = normalizeSignallingCodec(binding.codec);
     if (!codec || codec === 'telephone-event') continue;
     const codecParameters = binding.codecParameters ?? [];
     const key = [binding.protocol, binding.callId ?? '', binding.mediaSessionId ?? '', binding.declaredPayloadType, codec, ...codecParameters].join(':');
@@ -44,6 +90,7 @@ export function signallingMappingCandidatesForFlow(flow: RtpFlow, ssrc: string, 
       codec,
       mediaKind: binding.mediaKind,
       codecParameters,
+      playable: normalizeMediaCodec(codec) !== undefined,
       binding,
     });
   }
@@ -61,10 +108,11 @@ export function signallingMappingCandidatesForFlow(flow: RtpFlow, ssrc: string, 
       codec: payloadType === 8 ? 'PCMA' as const : 'PCMU' as const,
       mediaKind: 'audio' as const,
       codecParameters: [],
+      playable: true,
     }));
 }
 
-export function signallingCodecCandidatesForFlow(flow: RtpFlow, ssrc: string, bindings: MediaBinding[]): MediaCodec[] {
+export function signallingCodecCandidatesForFlow(flow: RtpFlow, ssrc: string, bindings: MediaBinding[]): SignallingCodec[] {
   return Array.from(new Set(signallingMappingCandidatesForFlow(flow, ssrc, bindings).map((candidate) => candidate.codec))).sort();
 }
 

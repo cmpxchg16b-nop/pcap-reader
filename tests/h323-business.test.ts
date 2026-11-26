@@ -4,6 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { DefaultVoIPAnalyzer } from '../src/analyzers/DefaultVoIPAnalyzer';
 import { buildH323Business, restoreManualBindings } from '../src/analyzers/h323-business';
+import { acknowledgedCapabilitiesForSession } from '../src/analyzers/h245-capabilities';
 import { FileDataSource, fiveTupleKey } from '../src/analyzers/types';
 import type { H323SignallingEvent, MediaBinding, VoIPAnalyzeResult } from '../src/analyzers/types';
 import { defaultTrackForFlow, signallingMappingCandidatesForFlow } from '../src/media/mapping';
@@ -331,4 +332,154 @@ test('a later OLC creates a new current media segment without deleting the close
   assert.equal(segments.length, 2);
   assert.ok(segments[0].endTimestampExclusive !== undefined);
   assert.ok((segments[1].startTimestamp ?? 0) > (segments[0].startTimestamp ?? 0));
+});
+
+
+test('TCS/Ack plus generic H264 OLC/Ack produces an accepted PT candidate and DTMF mapping', async () => {
+  const result = await analyze('h323-generic-h264.pcap');
+  const business = result.signalling.h323.business;
+  assert.equal(business.capabilitySets.length, 1);
+  const capabilitySet = business.capabilitySets[0];
+  assert.equal(capabilitySet.sequenceNumber, 7);
+  assert.equal(capabilitySet.protocolIdentifier, '0.0.8.245.0.15');
+  assert.equal(capabilitySet.acknowledgement, 'acknowledged');
+  assert.equal(capabilitySet.evidenceRefs.length, 2);
+  assert.ok(capabilitySet.evidenceRefs.includes(capabilitySet.acknowledgementEvidenceRef ?? ''));
+  assert.deepEqual(capabilitySet.capabilityDescriptors, [{
+    capabilityDescriptorNumber: 0,
+    simultaneousCapabilities: [[1, 4, 5], [2, 6, 7], [3]],
+  }]);
+
+  const byEntry = new Map(capabilitySet.capabilities.map((capability) => [capability.capabilityTableEntryNumber, capability]));
+  assert.deepEqual(Array.from(byEntry.values()).map((capability) => [capability.codec, capability.declaredPayloadType]), [
+    ['g711Alaw64k', 8], ['H264', undefined], ['telephone-event', 101], ['g722-64k', 9],
+    ['g729', 18], ['h261VideoCapability', 31], ['h263VideoCapability', 34],
+  ]);
+  assert.equal(byEntry.get(2)?.capabilityIdentifier, '0.0.8.241.0.0.1');
+  assert.deepEqual(byEntry.get(2)?.codecParameters, ['maxBitRate=3360', 'profile=Baseline (64)', 'level=71', 'customMaxFS=7']);
+  assert.equal(byEntry.get(3)?.audioTelephoneEvent, '0-16');
+  // Ack confirms receipt of the capability set; it does not open the other advertised codecs.
+  assert.equal(business.mediaSessions.length, 2);
+
+  const video = result.media.rtpFlows.find((flow) => flow.fiveTuple.destinationPort === 42001)!;
+  const videoCandidates = signallingMappingCandidatesForFlow(video, video.ssrcs[0], result.media.bindings);
+  assert.deepEqual(videoCandidates.map((candidate) => ({
+    pt: candidate.declaredPayloadType, codec: candidate.codec, protocol: candidate.protocol, playable: candidate.playable,
+  })), [{ pt: 111, codec: 'H264', protocol: 'h323', playable: true }]);
+  assert.ok(videoCandidates[0].codecParameters.includes('packetization-mode=1'));
+  assert.equal(defaultTrackForFlow(video, video.ssrcs[0], result.media.bindings)?.codec, 'H264');
+  const videoSession = business.mediaSessions.find((session) => session.mediaKind === 'video')!;
+  assert.equal(videoSession.codec, 'H264');
+  assert.ok(capabilitySet.evidenceRefs.every((id) => videoSession.evidenceRefs.includes(id)));
+
+  const audio = result.media.rtpFlows.find((flow) => flow.fiveTuple.destinationPort === 41053)!;
+  assert.equal(defaultTrackForFlow(audio, audio.ssrcs[0], result.media.bindings)?.codec, 'PCMA');
+  const event = result.media.bindings.find((binding) => binding.mediaKind === 'telephone-event')!;
+  assert.equal(event.status, 'automatic');
+  assert.equal(event.negotiation, 'accepted');
+  assert.equal(event.declaredPayloadType, 101);
+  assert.equal(event.actualPayloadType, 101);
+  assert.deepEqual(event.codecParameters, ['events=0-16']);
+  assert.ok(capabilitySet.evidenceRefs.every((id) => event.evidenceRefs.includes(id)));
+});
+
+test('TCS acknowledgement neither replaces OLC acknowledgement nor enables unacknowledged DTMF', async () => {
+  const result = await analyze('h323-generic-h264.pcap');
+  const video = result.media.rtpFlows.find((flow) => flow.fiveTuple.destinationPort === 42001)!;
+  const h264Ack = result.signalling.h323.events.find((event) => event.messageType === 'response.openLogicalChannelAck'
+    && event.correlationHints.forwardLogicalChannelNumber === 102)!;
+
+  const withoutOlcAck = buildH323Business(result.signalling.h323.events.filter((event) => event.id !== h264Ack.id), result.media.rtpFlows);
+  assert.equal(withoutOlcAck.capabilitySets[0].acknowledgement, 'acknowledged');
+  assert.deepEqual(signallingMappingCandidatesForFlow(video, video.ssrcs[0], withoutOlcAck.bindings, false), []);
+
+  const withoutTcsAck = buildH323Business(result.signalling.h323.events.filter((event) => event.messageType !== 'response.terminalCapabilitySetAck'), result.media.rtpFlows);
+  assert.equal(withoutTcsAck.capabilitySets[0].acknowledgement, 'pending');
+  // The OLC itself still proves H264/111, but the unacknowledged TCS cannot add event PT 101.
+  assert.deepEqual(signallingMappingCandidatesForFlow(video, video.ssrcs[0], withoutTcsAck.bindings, false).map((candidate) => candidate.codec), ['H264']);
+  assert.ok(withoutTcsAck.bindings.every((binding) => binding.mediaKind !== 'telephone-event'));
+});
+
+test('common H245 static codecs retain signalling candidates without becoming playable by assumption', async () => {
+  const result = await analyze('h323-generic-h264.pcap');
+  const originalOlc = result.signalling.h323.events.find((event) => event.messageType === 'request.openLogicalChannel'
+    && event.correlationHints.forwardLogicalChannelNumber === 102)!;
+  const originalAck = result.signalling.h323.events.find((event) => event.messageType === 'response.openLogicalChannelAck'
+    && event.correlationHints.forwardLogicalChannelNumber === 102)!;
+  const originalFlow = result.media.rtpFlows.find((flow) => flow.fiveTuple.destinationPort === 42001)!;
+  const scenarios = [
+    ['audioData', 'g711Ulaw64k', 0, 0, 'PCMU', true],
+    ['audioData', 'g722-64k', 20, 9, 'G722', false],
+    ['audioData', 'g729', 2, 18, 'G729', false],
+    ['videoData', 'h261VideoCapability', {}, 31, 'H261', false],
+    ['videoData', 'h263VideoCapability', {}, 34, 'H263', false],
+  ] as const;
+
+  for (const [kind, codec, codecBody, payloadType, normalized, playable] of scenarios) {
+    const events = structuredClone(result.signalling.h323.events.filter((event) => !['request.openLogicalChannel', 'response.openLogicalChannelAck'].includes(event.messageType)
+      || event.id === originalOlc.id || event.id === originalAck.id));
+    const olc = events.find((event) => event.id === originalOlc.id)!;
+    const ack = events.find((event) => event.id === originalAck.id)!;
+    const olcBody = (olc.attributes.message as any)[1][1];
+    const h2250 = olcBody.forwardLogicalChannelParameters.multiplexParameters[1];
+    olcBody.forwardLogicalChannelParameters.dataType = [kind, [codec, codecBody]];
+    delete h2250.dynamicRTPPayloadType;
+    delete h2250.mediaPacketization;
+    delete olc.correlationHints.dynamicRTPPayloadType;
+    const ackBody = (ack.attributes.message as any)[1][1];
+    delete ackBody.forwardMultiplexAckParameters[1].dynamicRTPPayloadType;
+    delete ack.correlationHints.dynamicRTPPayloadType;
+    const flow = structuredClone(originalFlow);
+    flow.payloadTypes = [payloadType];
+    flow.tracks = flow.tracks?.map((track) => ({ ...track, payloadType }));
+    const business = buildH323Business(events, [flow]);
+    const candidates = signallingMappingCandidatesForFlow(flow, flow.ssrcs[0], business.bindings, false);
+    assert.deepEqual(candidates.map((candidate) => [candidate.declaredPayloadType, candidate.codec, candidate.playable]), [[payloadType, normalized, playable]], codec);
+    assert.equal(defaultTrackForFlow(flow, flow.ssrcs[0], business.bindings)?.codec, playable ? normalized : undefined, codec);
+  }
+});
+
+
+test('acknowledged TCS deltas replace and remove table entries while pending or rejected deltas do not', async () => {
+  const result = await analyze('h323-generic-h264.pcap');
+  const originalTcs = result.signalling.h323.events.find((event) => event.messageType === 'request.terminalCapabilitySet')!;
+  const originalAck = result.signalling.h323.events.find((event) => event.messageType === 'response.terminalCapabilitySetAck')!;
+  const base = [originalTcs, originalAck];
+  const secondTcs = cloneAt(originalTcs, 'tcs-2', 100);
+  const secondAck = cloneAt(originalAck, 'tcs-ack-2', 102);
+  (secondTcs.attributes.message as any)[1][1] = {
+    sequenceNumber: 8, protocolIdentifier: '0.0.8.245.0.15', capabilityTable: [
+      { capabilityTableEntryNumber: 1, capability: ['receiveAudioCapability', ['g722-64k', 20]] },
+      { capabilityTableEntryNumber: 2 },
+    ],
+  };
+  (secondAck.attributes.message as any)[1][1].sequenceNumber = 8;
+  secondTcs.correlationHints.sequenceNumber = 8;
+  secondAck.correlationHints.sequenceNumber = 8;
+  const second = buildH323Business([...base, secondTcs, secondAck], []);
+  assert.deepEqual(second.capabilitySets.map((set) => set.acknowledgement), ['acknowledged', 'acknowledged']);
+  const session = { direction: { sourceAddress: '192.168.1.147', destinationAddress: '192.168.1.224' }, segmentStart: Number.MAX_SAFE_INTEGER };
+  const active = acknowledgedCapabilitiesForSession(second.capabilitySets, session);
+  assert.equal(active.find((capability) => capability.capabilityTableEntryNumber === 1)?.codec, 'g722-64k');
+  assert.ok(!active.some((capability) => capability.capabilityTableEntryNumber === 2));
+  assert.ok(active.some((capability) => capability.capabilityTableEntryNumber === 3));
+
+  const thirdTcs = cloneAt(originalTcs, 'tcs-3', 200);
+  (thirdTcs.attributes.message as any)[1][1] = {
+    sequenceNumber: 9, protocolIdentifier: '0.0.8.245.0.15', capabilityTable: [{ capabilityTableEntryNumber: 3 }],
+  };
+  thirdTcs.correlationHints.sequenceNumber = 9;
+  const pending = buildH323Business([...base, secondTcs, secondAck, thirdTcs], []);
+  assert.equal(pending.capabilitySets.find((set) => set.sequenceNumber === 9)?.acknowledgement, 'pending');
+  assert.ok(acknowledgedCapabilitiesForSession(pending.capabilitySets, session).some((capability) => capability.capabilityTableEntryNumber === 3));
+
+  const thirdReject = cloneAt(originalAck, 'tcs-reject-3', 202);
+  thirdReject.messageType = 'response.terminalCapabilitySetReject';
+  thirdReject.attributes.message = ['response', ['terminalCapabilitySetReject', { sequenceNumber: 9, cause: ['undefinedTableEntryUsed', null] }]];
+  thirdReject.correlationHints.sequenceNumber = 9;
+  const rejected = buildH323Business([...base, secondTcs, secondAck, thirdTcs, thirdReject], []);
+  const rejectedSet = rejected.capabilitySets.find((set) => set.sequenceNumber === 9)!;
+  assert.equal(rejectedSet.acknowledgement, 'rejected');
+  assert.equal(rejectedSet.rejectReason, 'undefinedTableEntryUsed');
+  assert.ok(acknowledgedCapabilitiesForSession(rejected.capabilitySets, session).some((capability) => capability.capabilityTableEntryNumber === 3));
 });

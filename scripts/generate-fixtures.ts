@@ -13,6 +13,7 @@ import {
 } from '../tests/fixture-builder';
 import {
   h323FastStartPackets,
+  h323GenericH264Packets,
   h323NegativePackets,
   h323RasPackets,
   h323SlowStartPackets,
@@ -38,6 +39,7 @@ const files: Record<string, Buffer> = {
   'h323-slow-start.pcap': pcap(h323SlowStartPackets()),
   'h323-slow-start.pcapng': pcapng(h323SlowStartPackets()),
   'h323-fast-start.pcap': pcap(h323FastStartPackets()),
+  'h323-generic-h264.pcap': pcap(h323GenericH264Packets()),
   'h323-tunneling.pcap': pcap(h323TunnelingPackets()),
   'h323-negative.pcap': pcap(h323NegativePackets()),
   'rtp-remux-h264-pcma.pcap': pcap(mediaFixturePackets('rtp-remux-h264-pcma.pcap')),

@@ -322,6 +322,7 @@
     "codec": "信令 PT 映射候选",
     "codecEvidence": "将实际 RTP PT 映射到 Answer／OLCAck 已接受的声明 PT；编码和打包参数随候选确定。",
     "noSignallingCodec": "无已接受的信令 PT 映射候选（不猜测）",
+    "playbackUnsupported": "已识别信令，暂不支持播放",
     "unmapped": "未映射（不尝试解码）",
     "noEvent": "无 telephone-event",
     "apply": "应用并保存映射",

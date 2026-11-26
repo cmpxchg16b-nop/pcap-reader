@@ -186,7 +186,7 @@ test('old persisted results receive empty H.323, media-event and coverage defaul
   assert.deepEqual(restored.signalling.h323.events, []);
   assert.deepEqual(restored.media.packetEvents, []);
   assert.deepEqual(restored.media.bindings, []);
-  assert.deepEqual(restored.signalling.h323.business, { endpoints: [], gatekeepers: [], registrations: [], calls: [], mediaSessions: [], events: [], issues: [] });
+  assert.deepEqual(restored.signalling.h323.business, { endpoints: [], gatekeepers: [], registrations: [], calls: [], capabilitySets: [], mediaSessions: [], events: [], issues: [] });
   assert.deepEqual(restored.diagnostics, []);
   assert.deepEqual(restored.coverage, { h323EventsComplete: true, mediaPacketEventsComplete: true });
 });

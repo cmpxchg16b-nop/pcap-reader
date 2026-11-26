@@ -151,6 +151,38 @@ export function h323SlowStartPackets(): FixturePacket[] {
   return [...builder.packets, ...mediaPackets(baseTime + 100)].sort((left, right) => left.timestamp - right.timestamp);
 }
 
+/** Independent H.245 v15 bytes: TCS/Ack, audio/DTMF and generic H.264 OLC/Ack with matching RTP. */
+export function h323GenericH264Packets(): FixturePacket[] {
+  const builder: TcpBuilder = { packets: [], timestamp: baseTime, sequences: new Map() };
+  addH225(builder, client, server, 0x05, hex(data.h225.setup));
+  addH225(builder, server, client, 0x07, hex(data.h225.connect));
+  const h245Messages: Array<[string, string]> = [
+    ['capabilityTcs', server], ['capabilityTcsAck', client],
+    ['olc', client], ['olcAck', server], ['h264Olc', client], ['h264OlcAck', server],
+  ];
+  for (const [name, source] of h245Messages) {
+    const destination = source === client ? server : client;
+    const sourcePort = source === client ? 5000 : 11000;
+    const destinationPort = source === client ? 11000 : 5000;
+    addTcp(builder, source, sourcePort, destination, destinationPort, tpkt(hex(data.h245[name as keyof typeof data.h245])));
+  }
+  for (let index = 0; index < 2; index += 1) {
+    builder.packets.push(udpFrame({
+      timestamp: baseTime + 100 + index * 20,
+      sourceAddress: client, sourcePort: 4000, destinationAddress: server, destinationPort: 42001,
+      payload: rtp({ sequence: 2000 + index, timestamp: 90_000 + index * 3000, ssrc: 0x31a9c240, payloadType: 111, marker: index === 0 }),
+    }));
+  }
+  for (const [index, payloadType] of [8, 8, 101].entries()) {
+    builder.packets.push(udpFrame({
+      timestamp: baseTime + 104 + index * 20,
+      sourceAddress: client, sourcePort: 4002, destinationAddress: server, destinationPort: 41053,
+      payload: rtp({ sequence: 3000 + index, timestamp: 8_000 + index * 160, ssrc: 0x78b21d0f, payloadType }),
+    }));
+  }
+  return builder.packets.sort((left, right) => left.timestamp - right.timestamp);
+}
+
 export function h323FastStartPackets(): FixturePacket[] {
   const builder: TcpBuilder = { packets: [], timestamp: baseTime, sequences: new Map() };
   addH225(builder, client, server, 0x05, hex(data.h225.fastStartSetup));

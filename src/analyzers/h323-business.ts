@@ -5,7 +5,11 @@ import type {
   RtpFlow,
 } from './types';
 import { fiveTupleKey } from './types';
-import { normalizeMediaCodec } from '../media/mapping';
+import { normalizeSignallingCodec, staticPayloadTypeForSignallingCodec } from '../media/mapping';
+import {
+  acknowledgedCapabilitiesForSession, buildH323CapabilitySets, capabilitiesMatchCodec, describeH245DataType, rtpPayloadTypeFromParameters,
+} from './h245-capabilities';
+import type { H323CapabilitySet } from './h245-capabilities';
 
 export type BusinessConfidence = 'observed' | 'inferred' | 'partial' | 'unknown';
 export type RegistrationStatus = 'discovered' | 'registering' | 'registered' | 'rejected' | 'unregistered' | 'partial' | 'unknown';
@@ -100,6 +104,7 @@ export interface H323MediaSession {
   reverseLogicalChannelNumber?: number;
   mediaKind: 'audio' | 'video' | 'data' | 'unknown';
   codec: string;
+  codecParameters?: string[];
   declaredPayloadType?: number;
   mediaChannel?: string;
   mediaControlChannel?: string;
@@ -137,13 +142,15 @@ export interface H323BusinessResult {
   gatekeepers: H323GatekeeperObservation[];
   registrations: H323Registration[];
   calls: H323Call[];
+  /** TCS deltas and their Ack/Reject state; these are capabilities, not open media channels. */
+  capabilitySets: H323CapabilitySet[];
   mediaSessions: H323MediaSession[];
   events: H323BusinessEvent[];
   issues: H323BusinessIssue[];
 }
 
 export function emptyH323BusinessResult(): H323BusinessResult {
-  return { endpoints: [], gatekeepers: [], registrations: [], calls: [], mediaSessions: [], events: [], issues: [] };
+  return { endpoints: [], gatekeepers: [], registrations: [], calls: [], capabilitySets: [], mediaSessions: [], events: [], issues: [] };
 }
 
 const RAS_PAIRS: Record<string, { group: string; confirms: string[]; rejects: string[] }> = {
@@ -422,12 +429,14 @@ function makeCall(group: H323CallSegment[], allEvents: H323SignallingEvent[], ra
 function selectedChoice(value: JsonValue | undefined): [string, JsonValue] | undefined {
   return Array.isArray(value) && value.length === 2 && typeof value[0] === 'string' ? [value[0], value[1]] : undefined;
 }
-function dataType(value: JsonValue | undefined): { kind: H323MediaSession['mediaKind']; codec: string } {
-  const outer = selectedChoice(value);
-  if (!outer) return { kind: 'unknown', codec: 'unknown' };
-  const kind = outer[0] === 'audioData' ? 'audio' : outer[0] === 'videoData' ? 'video' : outer[0] === 'data' ? 'data' : 'unknown';
-  const inner = selectedChoice(outer[1]);
-  return { kind, codec: inner?.[0] ?? outer[0] };
+function dataType(value: JsonValue | undefined): { kind: H323MediaSession['mediaKind']; codec: string; codecParameters: string[] } {
+  const described = describeH245DataType(value);
+  const kind = described.mediaKind === 'audio' || described.mediaKind === 'video' || described.mediaKind === 'data' ? described.mediaKind : 'unknown';
+  return { kind, codec: described.codec, codecParameters: described.codecParameters };
+}
+function payloadTypeDetails(parameters: Record<string, JsonValue> | undefined): { payloadType?: number; codecParameters: string[] } {
+  const packetization = rtpPayloadTypeFromParameters(parameters?.mediaPacketization);
+  return { payloadType: number(parameters?.dynamicRTPPayloadType) ?? packetization.payloadType, codecParameters: packetization.codecParameters };
 }
 function channelParameters(body: Record<string, JsonValue> | undefined, key: 'forwardLogicalChannelParameters' | 'reverseLogicalChannelParameters'): Record<string, JsonValue> | undefined {
   return object(body?.[key]);
@@ -491,18 +500,22 @@ function buildMediaSessions(events: H323SignallingEvent[], calls: H323Call[], fl
       const key = `${call?.id ?? 'unassociated'}:${channelNumber}`;
       const id = stableId('h323-media', `fast-start:${key}`);
       const selected = dataType(parameters?.dataType);
+      const payload = payloadTypeDetails(h2250);
       const session = sessions.get(id) ?? {
         id, callId: call?.id, logicalChannelNumber: channelNumber, mediaKind: selected.kind, codec: selected.codec,
-        declaredPayloadType: number(h2250?.dynamicRTPPayloadType), mediaChannel: transportAddress(h2250?.mediaChannel), mediaControlChannel: transportAddress(h2250?.mediaControlChannel),
+        codecParameters: [...selected.codecParameters, ...payload.codecParameters],
+        declaredPayloadType: payload.payloadType, mediaChannel: transportAddress(h2250?.mediaChannel), mediaControlChannel: transportAddress(h2250?.mediaControlChannel),
         direction: { sourceAddress: event.transport.sourceAddress, destinationAddress: event.transport.destinationAddress },
         acknowledgement: 'pending', flowKeys: [], confidence: call ? 'observed' : 'partial', evidenceRefs: [],
       } satisfies H323MediaSession;
       pushEvidence(session.evidenceRefs, event.id);
       const accepted = ['CALL PROCEEDING', 'ALERTING', 'PROGRESS', 'CONNECT'].includes(event.messageType);
       if (accepted) {
+        session.codec = selected.codec;
+        session.codecParameters = [...selected.codecParameters, ...payload.codecParameters];
         session.mediaChannel = transportAddress(h2250?.mediaChannel) ?? session.mediaChannel;
         session.mediaControlChannel = transportAddress(h2250?.mediaControlChannel) ?? session.mediaControlChannel;
-        session.declaredPayloadType = number(h2250?.dynamicRTPPayloadType) ?? session.declaredPayloadType;
+        session.declaredPayloadType = payload.payloadType ?? session.declaredPayloadType;
         session.acknowledgement = 'acknowledged';
         session.acknowledgementEvidenceRef = event.id;
       }
@@ -515,11 +528,13 @@ function buildMediaSessions(events: H323SignallingEvent[], calls: H323Call[], fl
       if (reverseParameters && reverseChannelNumber !== undefined) {
         const reverseH2250 = multiplex(reverseParameters);
         const reverseSelected = dataType(reverseParameters.dataType);
+        const reversePayload = payloadTypeDetails(reverseH2250);
         const reverseKey = `${call?.id ?? 'unassociated'}:${reverseChannelNumber}:reverse`;
         const reverseId = stableId('h323-media', `fast-start:${reverseKey}`);
         const reverseSession = sessions.get(reverseId) ?? {
           id: reverseId, callId: call?.id, logicalChannelNumber: reverseChannelNumber, mediaKind: reverseSelected.kind, codec: reverseSelected.codec,
-          declaredPayloadType: number(reverseH2250?.dynamicRTPPayloadType), mediaChannel: transportAddress(reverseH2250?.mediaChannel), mediaControlChannel: transportAddress(reverseH2250?.mediaControlChannel),
+          codecParameters: [...reverseSelected.codecParameters, ...reversePayload.codecParameters],
+          declaredPayloadType: reversePayload.payloadType, mediaChannel: transportAddress(reverseH2250?.mediaChannel), mediaControlChannel: transportAddress(reverseH2250?.mediaControlChannel),
           direction: { sourceAddress: event.transport.destinationAddress, destinationAddress: event.transport.sourceAddress },
           acknowledgement: 'pending', flowKeys: [], confidence: call ? 'observed' : 'partial', evidenceRefs: [],
         } satisfies H323MediaSession;
@@ -528,7 +543,7 @@ function buildMediaSessions(events: H323SignallingEvent[], calls: H323Call[], fl
         if (accepted) {
           reverseSession.mediaChannel = transportAddress(reverseH2250?.mediaChannel) ?? reverseSession.mediaChannel;
           reverseSession.mediaControlChannel = transportAddress(reverseH2250?.mediaControlChannel) ?? reverseSession.mediaControlChannel;
-          reverseSession.declaredPayloadType = number(reverseH2250?.dynamicRTPPayloadType) ?? reverseSession.declaredPayloadType;
+          reverseSession.declaredPayloadType = reversePayload.payloadType ?? reverseSession.declaredPayloadType;
           reverseSession.acknowledgement = 'acknowledged';
           reverseSession.acknowledgementEvidenceRef = event.id;
         }
@@ -549,13 +564,16 @@ function buildMediaSessions(events: H323SignallingEvent[], calls: H323Call[], fl
       const parameters = channelParameters(body, 'forwardLogicalChannelParameters');
       const h2250 = multiplex(parameters);
       const selected = dataType(parameters?.dataType);
+      const payload = payloadTypeDetails(h2250);
       const session: H323MediaSession = {
         id: stableId('h323-media', `${key}:${event.id}`),
         callId: call?.id,
         logicalChannelNumber: channelNumber,
         mediaKind: selected.kind,
-        codec: text(hints.codec) ?? selected.codec,
-        declaredPayloadType: number(hints.dynamicRTPPayloadType) ?? number(h2250?.dynamicRTPPayloadType),
+        // The structured dataType wins over the generic CHOICE label collected as a correlation hint.
+        codec: selected.codec !== 'unknown' ? selected.codec : text(hints.codec) ?? 'unknown',
+        codecParameters: [...selected.codecParameters, ...payload.codecParameters],
+        declaredPayloadType: number(hints.dynamicRTPPayloadType) ?? payload.payloadType,
         mediaChannel: text(hints.mediaChannel) ?? transportAddress(h2250?.mediaChannel),
         mediaControlChannel: text(hints.mediaControlChannel) ?? transportAddress(h2250?.mediaControlChannel),
         direction: { sourceAddress: event.transport.sourceAddress, destinationAddress: event.transport.destinationAddress },
@@ -573,6 +591,7 @@ function buildMediaSessions(events: H323SignallingEvent[], calls: H323Call[], fl
       if (reverseParameters && reverseChannelNumber !== undefined) {
         const reverseH2250 = multiplex(reverseParameters);
         const reverseSelected = dataType(reverseParameters.dataType);
+        const reversePayload = payloadTypeDetails(reverseH2250);
         const reverseKey = `${call?.id ?? 'unassociated'}:${reverseChannelNumber}:reverse`;
         const reverseSession: H323MediaSession = {
           id: stableId('h323-media', `${key}:reverse:${reverseChannelNumber}:${event.id}`),
@@ -580,7 +599,8 @@ function buildMediaSessions(events: H323SignallingEvent[], calls: H323Call[], fl
           logicalChannelNumber: reverseChannelNumber,
           mediaKind: reverseSelected.kind,
           codec: reverseSelected.codec,
-          declaredPayloadType: number(reverseH2250?.dynamicRTPPayloadType),
+          codecParameters: [...reverseSelected.codecParameters, ...reversePayload.codecParameters],
+          declaredPayloadType: reversePayload.payloadType,
           mediaChannel: transportAddress(reverseH2250?.mediaChannel),
           mediaControlChannel: transportAddress(reverseH2250?.mediaControlChannel),
           direction: { sourceAddress: event.transport.destinationAddress, destinationAddress: event.transport.sourceAddress },
@@ -633,9 +653,7 @@ function buildMediaSessions(events: H323SignallingEvent[], calls: H323Call[], fl
   const result = Array.from(sessions.values());
   for (const session of result) {
     if (session.declaredPayloadType === undefined) {
-      const codec = normalizeMediaCodec(session.codec);
-      if (codec === 'PCMA') session.declaredPayloadType = 8;
-      else if (codec === 'PCMU') session.declaredPayloadType = 0;
+      session.declaredPayloadType = staticPayloadTypeForSignallingCodec(session.codec);
     }
     const wasAcknowledged = session.acknowledgement === 'acknowledged'
       || (session.acknowledgement === 'closed' && session.acknowledgementEvidenceRef !== undefined);
@@ -696,7 +714,7 @@ function rtpObservations(flow: RtpFlow) {
   })));
 }
 
-function mediaBindings(sessions: H323MediaSession[], flows: RtpFlow[]): MediaBinding[] {
+function mediaBindings(sessions: H323MediaSession[], flows: RtpFlow[], capabilitySets: H323CapabilitySet[]): MediaBinding[] {
   const bindings: MediaBinding[] = [];
   for (const session of sessions) {
     const matchedFlows = session.flowKeys.map((flowKey) => flows.find((flow) => fiveTupleKey(flow.fiveTuple) === flowKey))
@@ -707,7 +725,7 @@ function mediaBindings(sessions: H323MediaSession[], flows: RtpFlow[]): MediaBin
     if (hasExact) candidates = candidates.filter((candidate) => candidate.observation.payloadType === session.declaredPayloadType);
     const wasAcknowledged = session.acknowledgement === 'acknowledged'
       || (session.acknowledgement === 'closed' && session.acknowledgementEvidenceRef !== undefined);
-    const normalized = normalizeMediaCodec(session.codec);
+    const normalized = normalizeSignallingCodec(session.codec);
     const distinctPayloadTypes = new Set(candidates.map((candidate) => candidate.observation.payloadType));
 
     for (const { flow, observation } of candidates) {
@@ -742,11 +760,49 @@ function mediaBindings(sessions: H323MediaSession[], flows: RtpFlow[]): MediaBin
         ssrc: observation.ssrc,
         mediaKind,
         codec: session.codec,
+        codecParameters: session.codecParameters,
         declaredPayloadType: session.declaredPayloadType,
         actualPayloadType: observation.payloadType,
         actualPayloadTypes: flow.payloadTypes,
         evidenceRefs: Array.from(new Set([...session.evidenceRefs, ...(packet ? [`rtp:${packet.sourceId}:${packet.packetIndex}`] : [])])).sort(),
       });
+    }
+  }
+
+  // A receive telephony-event capability belongs to the peer-to-TCS-sender direction.
+  // Use an acknowledged audio OLC to supply the RTP session/address; TCS alone has none.
+  for (const session of sessions.filter((item) => item.mediaKind === 'audio')) {
+    const wasAcknowledged = session.acknowledgement === 'acknowledged'
+      || (session.acknowledgement === 'closed' && session.acknowledgementEvidenceRef !== undefined);
+    if (!wasAcknowledged) continue;
+    const eventCapabilities = acknowledgedCapabilitiesForSession(capabilitySets, session)
+      .filter((capability) => capability.mediaKind === 'telephone-event' && capability.declaredPayloadType !== undefined);
+    const matchedFlows = session.flowKeys.map((flowKey) => flows.find((flow) => fiveTupleKey(flow.fiveTuple) === flowKey))
+      .filter((flow): flow is RtpFlow => Boolean(flow));
+    for (const capability of eventCapabilities) {
+      const declaredPayloadType = capability.declaredPayloadType!;
+      const capabilityEvidence = capabilitySets.filter((set) => set.capabilities.includes(capability)).flatMap((set) => set.evidenceRefs);
+      for (const flow of matchedFlows) {
+        const observations = rtpObservations(flow).filter((observation) => observation.payloadType === declaredPayloadType);
+        for (const observation of observations) {
+          const packet = observation.firstPacket;
+          const multipleFlows = matchedFlows.length > 1;
+          const multipleSsrc = matchedFlows.length === 1 && observations.length > 1;
+          bindings.push({
+            id: stableId('media-binding', ['h323-event', session.id, capability.capabilityTableEntryNumber, flow.id, observation.ssrc, declaredPayloadType].join(':')),
+            source: 'automatic', status: multipleFlows || multipleSsrc ? 'needs-review' : 'automatic',
+            protocol: 'h323', negotiation: 'accepted', current: session.current,
+            segmentId: session.id, segmentStart: session.segmentStart, segmentEnd: session.segmentEnd,
+            reviewReason: multipleFlows ? 'multiple-flow-candidates' : multipleSsrc ? 'multiple-ssrc-candidates' : undefined,
+            callId: session.callId, mediaSessionId: session.id,
+            flowKey: fiveTupleKey(flow.fiveTuple), ssrc: observation.ssrc,
+            mediaKind: 'telephone-event', codec: 'telephone-event',
+            codecParameters: capability.audioTelephoneEvent ? [`events=${capability.audioTelephoneEvent}`] : [],
+            declaredPayloadType, actualPayloadType: observation.payloadType, actualPayloadTypes: flow.payloadTypes,
+            evidenceRefs: Array.from(new Set([...session.evidenceRefs, ...capabilityEvidence, ...(packet ? [`rtp:${packet.sourceId}:${packet.packetIndex}`] : [])])).sort(),
+          });
+        }
+      }
     }
   }
   return bindings.sort((left, right) => left.id.localeCompare(right.id));
@@ -858,8 +914,18 @@ export function buildH323Business(eventsInput: H323SignallingEvent[], flows: Rtp
   const segments = buildCallSegments(events);
   const groups = mergeSegments(segments, result.issues);
   result.calls = groups.map((group) => makeCall(group, events, pairs)).sort((a, b) => a.startedAt.localeCompare(b.startedAt) || a.id.localeCompare(b.id));
+  result.capabilitySets = buildH323CapabilitySets(events, (event) => associateH245ToCall(event, result.calls)?.id);
   result.mediaSessions = buildMediaSessions(events, result.calls, flows, result.issues);
-  result.bindings = mediaBindings(result.mediaSessions, flows);
+  for (const session of result.mediaSessions) {
+    const matchingCapabilities = acknowledgedCapabilitiesForSession(result.capabilitySets, session)
+      .filter((capability) => capabilitiesMatchCodec(capability, session.mediaKind, session.codec));
+    for (const capability of matchingCapabilities) {
+      for (const set of result.capabilitySets.filter((candidate) => candidate.capabilities.includes(capability))) {
+        pushEvidence(session.evidenceRefs, ...set.evidenceRefs);
+      }
+    }
+  }
+  result.bindings = mediaBindings(result.mediaSessions, flows, result.capabilitySets);
   result.endpoints = Array.from(new Set(endpointByKey.values())).sort((a, b) => a.id.localeCompare(b.id));
   result.gatekeepers = Array.from(new Set(gatekeeperByKey.values())).sort((a, b) => a.id.localeCompare(b.id));
   for (const call of result.calls) {

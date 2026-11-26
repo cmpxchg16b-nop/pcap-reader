@@ -322,6 +322,7 @@
     "codec": "Signalling PT mapping candidates",
     "codecEvidence": "Map the actual RTP PT to a declared PT accepted by the Answer/OLCAck. Codec and packetization parameters follow that candidate.",
     "noSignallingCodec": "No accepted signalling PT mapping candidates (no guessing)",
+    "playbackUnsupported": "signalling recognized; playback unsupported",
     "unmapped": "Unmapped (do not try decoding)",
     "noEvent": "No telephone-event",
     "apply": "Apply and save mapping",
