@@ -155,3 +155,9 @@ test('transport and OID formatting covers IPv6 and nested security fields', () =
   assert.equal(display(root, ['security', 'algorithmOID']), 'SHA-1');
   assert.equal(display(root, ['security', 'unknownOID']), '"1.2.3.4.5"');
 });
+
+
+test('H245 Annex E OID maps to MPEG-4 Part 2, not H265', () => {
+  const root: JsonValue = { capability: ['genericVideoCapability', { capabilityIdentifier: ['standard', '0.0.8.245.1.0.0'] }] };
+  assert.equal(display(root, ['capability', '1', 'capabilityIdentifier', '1']), 'MPEG-4 Part 2 generic capability');
+});

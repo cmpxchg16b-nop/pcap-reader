@@ -3,6 +3,7 @@ export const H264_GENERIC_CAPABILITY_OID = '0.0.8.241.0.0.1';
 /** ITU H.245 annexes and codec-specific recommendations; unknown identifiers remain opaque evidence. */
 const GENERIC_CAPABILITY_CODECS: Record<string, string> = {
   [H264_GENERIC_CAPABILITY_OID]: 'H264',
+  '0.0.8.245.1.0.0': 'MPEG4', // H.245 Annex E: ISO/IEC 14496-2 (MPEG-4 Part 2)
   '0.0.7.7221.1.1.0': 'G7221',
   '0.0.8.245.1.1.0': 'AAC',
   '0.0.8.245.1.1.1': 'AMR',

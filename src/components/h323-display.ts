@@ -16,7 +16,7 @@ import {
 import type { DisplayFormatOverride, DisplayValueContext, DisplayValueFormatter, ScalarFormatOverride } from './json-display';
 
 const CODEC_LABELS: Record<string, string> = {
-  H264: 'H.264', G7221: 'G.722.1', 'AMR-WB': 'AMR-WB', AAC: 'AAC', AMR: 'AMR', L16: 'L16', ILBC: 'iLBC', CN: 'Comfort noise',
+  H264: 'H.264', MPEG4: 'MPEG-4 Part 2', G7221: 'G.722.1', 'AMR-WB': 'AMR-WB', AAC: 'AAC', AMR: 'AMR', L16: 'L16', ILBC: 'iLBC', CN: 'Comfort noise',
 };
 
 const STANDARD_OID_LABELS: Record<string, string> = {

@@ -5,7 +5,7 @@ import type { MediaCodec, MediaTrackSelection } from './types';
 /** Codecs recognized as signalling facts, independently of the remux/playback whitelist. */
 export type SignallingCodec = MediaCodec | 'G722' | 'G7221' | 'G723' | 'G728' | 'G729' | 'G729A' | 'G729B' | 'G729AB'
   | 'GSM' | 'GSM-HR' | 'GSM-EFR' | 'AMR' | 'AMR-WB' | 'ILBC' | 'AAC' | 'L16' | 'CN'
-  | 'H261' | 'H263' | 'H263-1998' | 'H263-2000' | 'H265' | 'VP8' | 'VP9' | 'AV1' | 'telephone-event';
+  | 'H261' | 'H263' | 'H263-1998' | 'H263-2000' | 'H265' | 'MPEG4' | 'VP8' | 'VP9' | 'AV1' | 'telephone-event';
 
 export function normalizeSignallingCodec(value: string): SignallingCodec | undefined {
   const normalized = value.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -15,6 +15,7 @@ export function normalizeSignallingCodec(value: string): SignallingCodec | undef
   if (normalized === 'opus') return 'OPUS';
   if (normalized === 'h264' || normalized.startsWith('h264video') || normalized.startsWith('h264generic')) return 'H264';
   if (['h265', 'hevc'].includes(normalized) || normalized.startsWith('h265video')) return 'H265';
+  if (['mpeg4', 'mpeg4part2', 'mp4v', 'mp4ves'].includes(normalized)) return 'MPEG4';
   if (normalized === 'h261' || normalized.startsWith('h261video')) return 'H261';
   if (normalized === 'h263' || normalized.startsWith('h263video')) return 'H263';
   if (normalized === 'h2631998' || normalized === 'h263plus' || normalized === 'h263p') return 'H263-1998';

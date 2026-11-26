@@ -5,6 +5,7 @@ import { describeH245MediaCapability, H264_GENERIC_CAPABILITY_OID, rtpPayloadTyp
 test('standard GenericCapability OIDs identify common RTC/VoIP codecs without name guessing', () => {
   const scenarios = [
     [H264_GENERIC_CAPABILITY_OID, 'genericVideoCapability', 'video', 'H264'],
+    ['0.0.8.245.1.0.0', 'genericVideoCapability', 'video', 'MPEG4'],
     ['0.0.7.7221.1.1.0', 'genericAudioCapability', 'audio', 'G7221'],
     ['0.0.8.245.1.1.0', 'genericAudioCapability', 'audio', 'AAC'],
     ['0.0.8.245.1.1.1', 'genericAudioCapability', 'audio', 'AMR'],
