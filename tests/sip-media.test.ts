@@ -6,7 +6,8 @@ import { FileDataSource, fiveTupleKey } from '../src/analyzers/types';
 import type { RtpFlow, SignallingMessage, SipCall } from '../src/analyzers/types';
 import { defaultTrackForFlow, signallingCodecCandidatesForFlow, signallingMappingCandidatesForFlow, trackFromBinding } from '../src/media/mapping';
 import { extractMediaSamples } from '../src/media/extract';
-import { bindingsForSegment, collectMediaSegments } from '../src/media/segments';
+import { createMediaPlaybackCandidates } from '../src/media/playback';
+import { bindingsForSegment, collectMediaSegments, selectionForSegment } from '../src/media/segments';
 import { baseTime, client, pcap, server, sip, udpFrame } from './fixture-builder';
 import { audioFlow, audioSsrc, h264PcmaPackets, telephoneEventPackets, videoFlow, videoSsrc } from './media-fixture-builder';
 
@@ -105,6 +106,48 @@ test('sendonly and recvonly are interpreted relative to each SDP endpoint', () =
   assert.deepEqual(buildSipMediaBindings([makeCall(offer, rejected)], [flow]), []);
   const inactive = sdp('video', videoFlow.destinationPort, server, '111\r\na=rtpmap:111 H264/90000', 'inactive');
   assert.deepEqual(buildSipMediaBindings([makeCall(offer, inactive)], [flow]), []);
+});
+
+test('an inactive answer retains the offer as a proposed manual H264 candidate without automatic playback', () => {
+  const flow = makeFlow();
+  const bindings = buildSipMediaBindings([makeCall(
+    sdp('video', videoFlow.sourcePort, client, '111\r\na=rtpmap:111 H264/90000'),
+    sdp('video', videoFlow.destinationPort, server, '111\r\na=rtpmap:111 H264/90000', 'inactive'),
+  )], [flow]);
+  assert.ok(bindings.length > 0);
+  assert.ok(bindings.every((binding) => binding.status === 'needs-review' && binding.negotiation === 'proposed'));
+  assert.ok(bindings.every((binding) => binding.reviewReason === 'unmatched-media-flow'));
+  const candidates = signallingMappingCandidatesForFlow(flow, hex(videoSsrc), bindings);
+  assert.deepEqual(candidates.map((candidate) => [candidate.declaredPayloadType, candidate.codec, candidate.playable]), [[111, 'H264', true]]);
+  assert.equal(defaultTrackForFlow(flow, hex(videoSsrc), bindings), null);
+});
+
+test('an inactive answer still allows real H264 extraction and FMP4 playback packaging after manual confirmation', async () => {
+  const offer = sdp('video', videoFlow.sourcePort, client, '111\r\na=rtpmap:111 H264/90000');
+  const answer = sdp('video', videoFlow.destinationPort, server, '111\r\na=rtpmap:111 H264/90000', 'inactive');
+  const headers: Array<[string, string]> = [['Call-ID', 'inactive-real-h264'], ['CSeq', '1 INVITE'], ['Content-Type', 'application/sdp']];
+  const signalling = [
+    udpFrame({ timestamp: baseTime - 100, sourceAddress: client, sourcePort: 5060, destinationAddress: server, destinationPort: 5060, payload: sip('INVITE sip:b SIP/2.0', headers, offer) }),
+    udpFrame({ timestamp: baseTime - 50, sourceAddress: server, sourcePort: 5060, destinationAddress: client, destinationPort: 5060, payload: sip('SIP/2.0 200 OK', headers, answer) }),
+  ];
+  const bytes = pcap([...signalling, ...h264PcmaPackets()]);
+  const source = new FileDataSource('inactive-h264', 'inactive-h264.pcap', bytes.length, new Date(0).toISOString(), new Date(0).toISOString(), new File([new Uint8Array(bytes)], 'inactive-h264.pcap'));
+  const result = await new DefaultVoIPAnalyzer().analyze([source]);
+  const flowKey = fiveTupleKey({ protocol: 'UDP', ...videoFlow });
+  const flow = result.media.rtpFlows.find((item) => fiveTupleKey(item.fiveTuple) === flowKey)!;
+  const candidate = signallingMappingCandidatesForFlow(flow, hex(videoSsrc), result.media.bindings)[0];
+  assert.equal(candidate.codec, 'H264');
+  assert.equal(candidate.binding?.negotiation, 'proposed');
+  const segment = collectMediaSegments(result.media.bindings).find((item) => item.id === candidate.binding?.segmentId)!;
+  const extraction = await extractMediaSamples([source], selectionForSegment({
+    tracks: [{ id: 'manual-inactive', flowKey, ssrc: hex(videoSsrc), payloadType: 111, declaredPayloadType: candidate.declaredPayloadType, codecParameters: candidate.codecParameters, kind: 'video', codec: 'H264' }],
+    telephoneEvents: [], sourceIds: [source.id],
+  }, segment));
+  assert.equal(extraction.tracks.length, 1);
+  assert.equal(extraction.tracks[0].samples.length, 10);
+  const playback = createMediaPlaybackCandidates(extraction, 'video');
+  assert.equal(playback[0].container, 'fmp4');
+  assert.ok(playback[0].fragments.length > 0);
 });
 
 test('PT mismatch, multiple SSRCs and cross-call ambiguity stay non-playable review candidates', () => {
@@ -228,7 +271,7 @@ test('multiple declared H264 PTs retain their codec when actual RTP uses another
 });
 
 
-test('mapping candidates use only the accepted answer subset, not the original offer or an offer-only proposal', () => {
+test('an accepted answer limits its active subset while an offer-only proposal retains all manual candidates', () => {
   const offerDeclarations = `106 107 108\r\na=rtpmap:106 H264/90000\r\na=fmtp:106 level-asymmetry-allowed=1;profile-level-id=42801f; packetization-mode=1\r\na=rtpmap:107 H264/90000\r\na=fmtp:107 level-asymmetry-allowed=1;profile-level-id=42801f; packetization-mode=0\r\na=rtpmap:108 H264/90000\r\na=fmtp:108 level-asymmetry-allowed=1;profile-level-id=640028; packetization-mode=1`;
   const answer106 = `106\r\na=rtpmap:106 H264/90000\r\na=fmtp:106 level-asymmetry-allowed=1;profile-level-id=42801f; packetization-mode=1`;
   const call = makeCall(
@@ -248,8 +291,11 @@ test('mapping candidates use only the accepted answer subset, not the original o
 
   const offerOnly = { ...call, messages: [call.messages[0]] };
   const proposed = buildSipMediaBindings([offerOnly], [flow]);
-  assert.ok(proposed.every((binding) => binding.negotiation === 'proposed'));
-  assert.deepEqual(signallingMappingCandidatesForFlow(flow, hex(videoSsrc), proposed), []);
+  assert.ok(proposed.every((binding) => binding.negotiation === 'proposed' && binding.status === 'needs-review'));
+  const proposedCandidates = signallingMappingCandidatesForFlow(flow, hex(videoSsrc), proposed);
+  assert.deepEqual(proposedCandidates.map((candidate) => candidate.declaredPayloadType), [106, 107, 108]);
+  assert.ok(proposedCandidates.every((candidate) => candidate.playable && candidate.binding?.negotiation === 'proposed'));
+  assert.equal(defaultTrackForFlow(flow, hex(videoSsrc), proposed), null);
 });
 
 

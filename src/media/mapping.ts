@@ -69,22 +69,24 @@ export interface SignallingMappingCandidate {
   binding?: MediaBinding;
 }
 
-/** Accepted offer/answer or OLC/OLCAck mappings, indexed by their declared PT rather than only by codec. */
+/** Accepted and proposed offer/answer or OLC/OLCAck mappings, indexed by declared PT. */
 export function signallingMappingCandidatesForFlow(flow: RtpFlow, ssrc: string, bindings: MediaBinding[], allowStaticFallback = true): SignallingMappingCandidate[] {
   const flowKey = fiveTupleKey(flow.fiveTuple);
   const candidates = new Map<string, SignallingMappingCandidate>();
+  const fallbackCandidates = new Map<string, SignallingMappingCandidate>();
   let hasSignallingEvidence = false;
   for (const binding of bindings) {
     if (binding.source === 'automatic' && binding.protocol && binding.flowKey === flowKey && binding.ssrc === ssrc
       && (binding.mediaKind === 'audio' || binding.mediaKind === 'video')) hasSignallingEvidence = true;
-    if (binding.source !== 'automatic' || binding.negotiation !== 'accepted' || !binding.protocol
+    if (binding.source !== 'automatic' || binding.negotiation === 'rejected' || !binding.protocol
       || binding.flowKey !== flowKey || binding.ssrc !== ssrc || binding.declaredPayloadType === undefined
       || (binding.mediaKind !== 'audio' && binding.mediaKind !== 'video')) continue;
     const codec = normalizeSignallingCodec(binding.codec);
     if (!codec || codec === 'telephone-event') continue;
     const codecParameters = binding.codecParameters ?? [];
     const key = [binding.protocol, binding.callId ?? '', binding.mediaSessionId ?? '', binding.declaredPayloadType, codec, ...codecParameters].join(':');
-    if (!candidates.has(key)) candidates.set(key, {
+    const target = binding.reviewReason === 'unmatched-media-flow' ? fallbackCandidates : candidates;
+    if (!target.has(key)) target.set(key, {
       key,
       protocol: binding.protocol,
       declaredPayloadType: binding.declaredPayloadType,
@@ -95,7 +97,10 @@ export function signallingMappingCandidatesForFlow(flow: RtpFlow, ssrc: string, 
       binding,
     });
   }
-  if (candidates.size > 0) return Array.from(candidates.values()).sort((left, right) => left.declaredPayloadType - right.declaredPayloadType || left.key.localeCompare(right.key));
+  const sorted = (items: Map<string, SignallingMappingCandidate>) => Array.from(items.values())
+    .sort((left, right) => left.declaredPayloadType - right.declaredPayloadType || left.key.localeCompare(right.key));
+  if (candidates.size > 0) return sorted(candidates);
+  if (fallbackCandidates.size > 0) return sorted(fallbackCandidates);
   if (hasSignallingEvidence || !allowStaticFallback) return [];
 
   // RFC 3551 assigns PT 0/8 statically, so these are observations rather than free-form manual choices.

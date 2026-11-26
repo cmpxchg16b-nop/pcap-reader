@@ -210,7 +210,7 @@ test('manual bindings become stale instead of moving to another flow or input sn
 });
 
 
-test('H323 mapping candidates require OLCAck and preserve the declared static PT', async () => {
+test('H323 mapping candidates preserve the declared static PT with and without OLCAck', async () => {
   const result = await analyze('h323-slow-start.pcap');
   const flow = structuredClone(result.media.rtpFlows[0]);
   flow.fiveTuple.destinationAddress = '192.168.1.224';
@@ -219,10 +219,10 @@ test('H323 mapping candidates require OLCAck and preserve the declared static PT
   const candidates = signallingMappingCandidatesForFlow(flow, flow.ssrcs[0], accepted.bindings);
   assert.deepEqual(candidates.map((candidate) => [candidate.declaredPayloadType, candidate.codec, candidate.protocol]), [[8, 'PCMA', 'h323']]);
 
-  const proposedEvents = result.signalling.h323.events.filter((event) => event.messageType !== 'response.openLogicalChannelAck');
-  const proposed = buildH323Business(proposedEvents, [flow]);
-  assert.ok(proposed.bindings.every((binding) => binding.negotiation === 'proposed'));
-  assert.deepEqual(signallingMappingCandidatesForFlow(flow, flow.ssrcs[0], proposed.bindings, false), []);
+  const proposed = accepted.bindings.map((binding) => ({ ...binding, status: 'needs-review' as const, negotiation: 'proposed' as const, current: false }));
+  const proposedCandidates = signallingMappingCandidatesForFlow(flow, flow.ssrcs[0], proposed, false);
+  assert.deepEqual(proposedCandidates.map((candidate) => [candidate.declaredPayloadType, candidate.codec, candidate.protocol]), [[8, 'PCMA', 'h323']]);
+  assert.ok(proposedCandidates.every((candidate) => candidate.binding?.negotiation === 'proposed' && candidate.binding.status === 'needs-review'));
 });
 
 test('Fast Start repeated in a release is not treated as acceptance', async () => {
@@ -240,8 +240,10 @@ test('Fast Start repeated in a release is not treated as acceptance', async () =
   }
   const business = buildH323Business([setup, release], [flow]);
   assert.equal(business.mediaSessions[0].acknowledgement, 'pending');
-  assert.ok(business.bindings.every((binding) => binding.negotiation === 'proposed'));
-  assert.deepEqual(signallingMappingCandidatesForFlow(flow, flow.ssrcs[0], business.bindings, false), []);
+  assert.ok(business.bindings.every((binding) => binding.negotiation === 'proposed' && binding.status === 'needs-review'));
+  const candidates = signallingMappingCandidatesForFlow(flow, flow.ssrcs[0], business.bindings, false);
+  assert.deepEqual(candidates.map((candidate) => [candidate.declaredPayloadType, candidate.codec]), [[8, 'PCMA']]);
+  assert.ok(candidates.every((candidate) => candidate.binding?.negotiation === 'proposed' && candidate.binding.status === 'needs-review'));
 });
 
 test('OLC and OLCAck keep reverse channel codec, address and dynamic PT independent', async () => {
@@ -391,7 +393,9 @@ test('TCS acknowledgement neither replaces OLC acknowledgement nor enables unack
 
   const withoutOlcAck = buildH323Business(result.signalling.h323.events.filter((event) => event.id !== h264Ack.id), result.media.rtpFlows);
   assert.equal(withoutOlcAck.capabilitySets[0].acknowledgement, 'acknowledged');
-  assert.deepEqual(signallingMappingCandidatesForFlow(video, video.ssrcs[0], withoutOlcAck.bindings, false), []);
+  const proposed = signallingMappingCandidatesForFlow(video, video.ssrcs[0], withoutOlcAck.bindings, false);
+  assert.deepEqual(proposed.map((candidate) => [candidate.declaredPayloadType, candidate.codec]), [[111, 'H264']]);
+  assert.ok(proposed.every((candidate) => candidate.binding?.negotiation === 'proposed'));
 
   const withoutTcsAck = buildH323Business(result.signalling.h323.events.filter((event) => event.messageType !== 'response.terminalCapabilitySetAck'), result.media.rtpFlows);
   assert.equal(withoutTcsAck.capabilitySets[0].acknowledgement, 'pending');

@@ -71,7 +71,7 @@ function candidateParameterEntries(candidate: SignallingMappingCandidate): Array
     });
 }
 
-function candidateDetails(candidate: SignallingMappingCandidate, playbackWarning?: string) {
+function candidateDetails(candidate: SignallingMappingCandidate, playbackWarning?: string, proposedWarning?: string) {
   const entries = candidateParameterEntries(candidate);
   return (
     <Box sx={{ display: 'grid', gap: 0.5, py: 0.25 }}>
@@ -82,6 +82,7 @@ function candidateDetails(candidate: SignallingMappingCandidate, playbackWarning
           <Box component="span" sx={{ overflowWrap: 'anywhere', textAlign: 'right' }}>{entry.value || '—'}</Box>
         </Box>
       ))}
+      {proposedWarning && <Box sx={{ mt: 0.5 }}>{proposedWarning}</Box>}
       {playbackWarning && <Box sx={{ mt: 0.5 }}>{playbackWarning}</Box>}
     </Box>
   );
@@ -194,7 +195,7 @@ export default function MediaSegmentWorkbench({ projectId, projectName, result, 
       source: 'manual',
       status: 'manual',
       protocol: mapping.protocol,
-      negotiation: mapping.protocol ? 'accepted' : undefined,
+      negotiation: mapping.binding?.negotiation,
       segmentId: segment.id,
       segmentStart: segment.startTimestamp,
       segmentEnd: segment.endTimestampExclusive,
@@ -299,7 +300,11 @@ export default function MediaSegmentWorkbench({ projectId, projectName, result, 
                 data-codec={candidate.codec}
               >
                 <Tooltip
-                  title={candidateDetails(candidate, candidate.playable ? undefined : t('mapping.playbackUnsupported'))}
+                  title={candidateDetails(
+                    candidate,
+                    candidate.playable ? undefined : t('mapping.playbackUnsupported'),
+                    candidate.binding?.negotiation === 'proposed' ? t('mapping.proposedCandidate') : undefined,
+                  )}
                   followCursor
                   placement="right"
                   describeChild

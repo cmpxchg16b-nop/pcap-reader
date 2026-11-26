@@ -10,6 +10,7 @@ export type MediaBindingReviewReason =
   | 'multiple-track-candidates'
   | 'missing-media-address'
   | 'missing-acknowledgement'
+  | 'unmatched-media-flow'
   | 'unsupported-codec'
   | 'unmapped-dynamic-pt'
   | 'inactive-or-rejected'

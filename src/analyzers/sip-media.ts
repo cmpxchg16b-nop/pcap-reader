@@ -40,6 +40,8 @@ interface ResolvedMedia extends SdpMedia {
   callId: string;
   transactionId: string;
   evidenceRefs: string[];
+  fromOffer: boolean;
+  answered: boolean;
   negotiated: boolean;
   current: boolean;
   segmentId: string;
@@ -208,22 +210,24 @@ function resolveNegotiations(call: SipCall): ResolvedMedia[] {
     const answer = answers.get(offer.message.id);
     for (const offered of offer.media) {
       const answered = answer?.media[offered.index];
-      const selectedPayloads = answered
+      const accepted = answer !== undefined && answered !== undefined && answered.port !== 0 && answered.direction !== 'inactive';
+      const selectedPayloads = accepted && answered
         ? offered.payloads.filter((payload) => answered.payloads.some((item) => item.payloadType === payload.payloadType))
         : offered.payloads;
-      const acceptedMessage = answer ?? offer;
-      const parsedStart = Date.parse(acceptedMessage.message.timestamp ?? call.startedAt);
+      const timingMessage = accepted ? answer ?? offer : offer;
+      const parsedStart = Date.parse(timingMessage.message.timestamp ?? call.startedAt);
       const common = {
         callId: call.callId,
         transactionId: offer.message.id,
         evidenceRefs: answer ? [offer.message.id, answer.message.id] : [offer.message.id],
-        negotiated: answer !== undefined,
+        answered: answered !== undefined,
+        negotiated: accepted,
         current: false,
         segmentId: stableId('sip-segment', `${call.callId}:${offer.message.id}`),
         segmentStart: Number.isFinite(parsedStart) ? parsedStart : 0,
       };
-      resolved.push({ ...offered, ...common, payloads: selectedPayloads });
-      if (answered) resolved.push({ ...answered, ...common, payloads: answered.payloads });
+      resolved.push({ ...offered, ...common, fromOffer: true, payloads: selectedPayloads });
+      if (answered) resolved.push({ ...answered, ...common, fromOffer: false, payloads: answered.payloads });
     }
   }
   const transactionOrder = new Map<string, number>();
@@ -235,7 +239,7 @@ function resolveNegotiations(call: SipCall): ResolvedMedia[] {
       transactionStarts.set(media.transactionId, media.segmentStart);
     }
     const order = transactionOrder.get(media.transactionId)!;
-    if (media.negotiated && (latestAccepted.get(media.index)?.order ?? -1) <= order) {
+    if (media.answered && (latestAccepted.get(media.index)?.order ?? -1) <= order) {
       latestAccepted.set(media.index, { transactionId: media.transactionId, order });
     }
   }
@@ -355,9 +359,29 @@ function bindResolvedMedia(media: ResolvedMedia, flows: RtpFlow[]): MediaBinding
   return bindings;
 }
 
+/**
+ * An unanswered or inactive/rejected offer can still supply manual mapping evidence.
+ * It never becomes an automatic track and never replaces an existing direct binding.
+ */
+function bindProposedMediaFallback(media: ResolvedMedia, flows: RtpFlow[], existing: MediaBinding[]): MediaBinding[] {
+  if (!media.fromOffer || media.negotiated || media.port === 0 || media.direction === 'inactive' || media.direction === 'sendonly') return [];
+  const boundTracks = new Set(existing.map((binding) => [binding.flowKey, binding.ssrc, binding.actualPayloadType].join(':')));
+  const bindings: MediaBinding[] = [];
+  for (const flow of flows) {
+    const flowKey = fiveTupleKey(flow.fiveTuple);
+    const candidates = candidatesForMedia(media, flow)
+      .filter((candidate) => !boundTracks.has([flowKey, candidate.observation.ssrc, candidate.observation.payloadType].join(':')));
+    for (const candidate of candidates) bindings.push(makeBinding(media, flow, candidate, 'needs-review', 'unmatched-media-flow'));
+  }
+  return bindings;
+}
+
 /** Pure SIP Call-ID/dialog-scoped projection. It never uses global PT similarity as an automatic binding. */
 export function buildSipMediaBindings(calls: SipCall[], flows: RtpFlow[]): MediaBinding[] {
-  const all = calls.flatMap((call) => resolveNegotiations(call).flatMap((media) => bindResolvedMedia(media, flows)));
+  const resolved = calls.flatMap((call) => resolveNegotiations(call));
+  const direct = resolved.flatMap((media) => bindResolvedMedia(media, flows));
+  const uniqueDirect = Array.from(new Map(direct.map((binding) => [binding.id, binding])).values());
+  const all = [...uniqueDirect, ...resolved.flatMap((media) => bindProposedMediaFallback(media, flows, uniqueDirect))];
   const unique = Array.from(new Map(all.map((binding) => [binding.id, binding])).values());
   const byTrack = new Map<string, MediaBinding[]>();
   for (const binding of unique.filter((item) => item.status === 'automatic')) {
