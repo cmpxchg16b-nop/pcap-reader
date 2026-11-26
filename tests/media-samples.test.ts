@@ -157,6 +157,27 @@ test('a damaged FU access unit is isolated and a later IDR restores H264 output'
   assert.ok(result.segments!.some((segment) => segment.droppedSamples > 0));
 });
 
+test('an RTP gap inside a multi-NAL IDR discards the incomplete AU and its dependents until recovery', () => {
+  const nals = data.h264Nals.map((value) => Buffer.from(value, 'base64'));
+  const sps = nals.find((value) => (value[0] & 0x1f) === 7)!;
+  const pps = nals.find((value) => (value[0] & 0x1f) === 8)!;
+  const idr = nals.find((value) => (value[0] & 0x1f) === 5)!;
+  const nonIdr = nals.find((value) => (value[0] & 0x1f) === 1)!;
+  const diagnostics: import('../src/media/types').MediaDiagnostic[] = [];
+  const result = buildMediaSamples(track('H264'), [
+    packet(sps, 1, 90000), packet(pps, 2, 90000), packet(idr, 3, 90000),
+    packet(sps, 4, 91000), packet(pps, 5, 91000), packet(idr, 6, 91000), packet(idr, 8, 91000),
+    packet(nonIdr, 9, 92000),
+    packet(idr, 10, 93000), packet(nonIdr, 11, 94000),
+  ], stats(), diagnostics);
+  assert.deepEqual(result.samples.map((sample) => sample.rtpTimestamp), [90000, 93000, 94000]);
+  assert.equal(result.samples[0].durationMs, 9);
+  assert.equal(result.samples[1].keyframe, true);
+  assert.equal(result.status, 'partial');
+  assert.ok(diagnostics.some((item) => item.code === 'h264.au-sequence-gap'));
+  assert.ok(diagnostics.some((item) => item.code === 'h264.awaiting-recovery-idr'));
+});
+
 test('an IDR missing parameters does not prevent a later configured IDR from starting playback', () => {
   const nals = data.h264Nals.map((value) => Buffer.from(value, 'base64'));
   const sps = nals.find((value) => (value[0] & 0x1f) === 7)!;

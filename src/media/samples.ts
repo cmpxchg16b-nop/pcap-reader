@@ -48,6 +48,8 @@ interface AccessUnit {
   captureTimestamp: number;
   nals: Uint8Array[];
   markerSeen: boolean;
+  /** A malformed or incomplete AU was discarded immediately before this unit. */
+  damagedBefore?: boolean;
 }
 
 function reconstructAccessUnit(packets: RtpPayloadPacket[], diagnostics: MediaDiagnostic[], trackId: string): AccessUnit {
@@ -57,11 +59,14 @@ function reconstructAccessUnit(packets: RtpPayloadPacket[], diagnostics: MediaDi
     diagnostics.push({ severity: 'error', code, message, trackId, sourceId: packet.sourceId, packetIndex: packet.packetIndex });
     throw new MediaProcessingError(code, message, trackId);
   };
-  for (const packet of packets) {
+  for (const [index, packet] of packets.entries()) {
     const payload = packet.payload ?? new Uint8Array();
     if (payload.length === 0) fail('h264.empty-payload', 'An H.264 RTP packet has an empty payload.', packet);
     const indicator = payload[0];
     const type = indicator & 0x1f;
+    if (index > 0 && packet.extendedSequence !== packets[index - 1].extendedSequence + 1 && !(fragmentation && (type === 28 || type === 29))) {
+      fail('h264.au-sequence-gap', 'An H.264 access unit has a gap between its RTP packets; the incomplete access unit was isolated.', packet);
+    }
     if (type >= 1 && type <= 23) {
       if (fragmentation) fail('h264.incomplete-fu', 'A single NAL arrived before the open fragmented NAL ended.', packet);
       nals.push(payload.slice());
@@ -120,13 +125,17 @@ function depacketizeH264(packets: RtpPayloadPacket[], diagnostics: MediaDiagnost
     else current.push(packet);
   }
   const units: AccessUnit[] = [];
+  let damagedBefore = false;
   for (const group of groups) {
     try {
       const unit = reconstructAccessUnit(group, diagnostics, trackId);
+      unit.damagedBefore = damagedBefore;
+      damagedBefore = false;
       if (!unit.markerSeen && group !== groups[groups.length - 1]) diagnostics.push({ severity: 'info', code: 'h264.marker-missing', message: 'An access-unit boundary was recovered from an RTP timestamp change without a Marker bit.', trackId, sourceId: group[0].sourceId, packetIndex: group[0].packetIndex });
       units.push(unit);
     } catch (error) {
       if (!(error instanceof MediaProcessingError)) throw error;
+      damagedBefore = true;
       // The complete AU is discarded. Its payload is never appended as random compressed bytes.
     }
   }
@@ -242,6 +251,7 @@ function h264Samples(packets: RtpPayloadPacket[], selection: MediaTrackSelection
   let activeConfig: H264TrackConfig | undefined;
   let activeConfigurationId: string | undefined;
   let awaitingKeyframe = false;
+  let awaitingRecoveryKeyframe = false;
   let sawIdr = false;
   let sawAnyIdr = false;
   let missingParameters = false;
@@ -269,6 +279,10 @@ function h264Samples(packets: RtpPayloadPacket[], selection: MediaTrackSelection
     const keyframe = unit.nals.some((nal) => (nal[0] & 0x1f) === 5);
     const hasVcl = unit.nals.some((nal) => [1, 2, 3, 4, 5].includes(nal[0] & 0x1f));
     if (!hasVcl) continue;
+    if (unit.damagedBefore && !keyframe) {
+      awaitingKeyframe = true;
+      awaitingRecoveryKeyframe = true;
+    }
     if (keyframe) sawAnyIdr = true;
     if (keyframe) {
       if (!sps || !pps) {
@@ -289,6 +303,7 @@ function h264Samples(packets: RtpPayloadPacket[], selection: MediaTrackSelection
         activeConfig = candidate;
         activeConfigurationId = candidateId;
         awaitingKeyframe = false;
+        awaitingRecoveryKeyframe = false;
         sawIdr = true;
       } catch (error) {
         if (!(error instanceof MediaProcessingError)) throw error;
@@ -301,7 +316,11 @@ function h264Samples(packets: RtpPayloadPacket[], selection: MediaTrackSelection
     if (!sawIdr || awaitingKeyframe || !activeConfig || !activeConfigurationId || !sps || !pps) {
       if (!keyframe) {
         skippedUnits += 1;
-        diagnostics.push({ severity: 'warning', code: awaitingKeyframe ? 'h264.awaiting-configuration-idr' : 'h264.non-idr-prefix', message: awaitingKeyframe ? 'A non-IDR access unit was isolated while waiting for the new configuration first keyframe.' : 'A non-IDR access unit before the first captured keyframe was not emitted.', trackId: selection.id });
+        const code = awaitingRecoveryKeyframe ? 'h264.awaiting-recovery-idr' : awaitingKeyframe ? 'h264.awaiting-configuration-idr' : 'h264.non-idr-prefix';
+        const message = awaitingRecoveryKeyframe
+          ? 'A non-IDR access unit was isolated after H.264 damage; playback resumes at the next complete IDR.'
+          : awaitingKeyframe ? 'A non-IDR access unit was isolated while waiting for the new configuration first keyframe.' : 'A non-IDR access unit before the first captured keyframe was not emitted.';
+        diagnostics.push({ severity: 'warning', code, message, trackId: selection.id });
       }
       continue;
     }
