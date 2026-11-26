@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { DefaultVoIPAnalyzer } from '../src/analyzers/DefaultVoIPAnalyzer';
+import { h323SignallingEventCount } from '../src/analyzers/h323-summary';
 import { FileDataSource, withAnalysisResultDefaults } from '../src/analyzers/types';
 import type { ProtocolEvent, VoIPAnalyzeResult } from '../src/analyzers/types';
 import { decodePerMessage } from '../src/parsers/per';
@@ -45,6 +46,15 @@ function coreEvents(events: ProtocolEvent[]): unknown {
     evidence: { ...event.evidence, packetReferences: event.evidence.packetReferences.map((reference) => ({ ...reference, sourceId: 'source', byteOffset: 0 })) },
   }));
 }
+
+test('H.323 signalling count excludes RTP and RTCP packet events', async () => {
+  const result = await analyze('h323-slow-start.pcap');
+  const signallingCount = result.signalling.h323.events.length;
+  assert.ok(signallingCount > 0);
+  assert.ok(result.media.packetEvents.length > 0);
+  assert.equal(h323SignallingEventCount(result), signallingCount);
+  assert.equal(h323SignallingEventCount(null), 0);
+});
 
 test('independently encoded PER fixtures decode to their standard outer choices', () => {
   const expected: Record<string, string> = {

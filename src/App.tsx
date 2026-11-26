@@ -73,6 +73,7 @@ import type { VoIPAnalyzer } from './analyzers/VoIPAnalyzer';
 import { FileContentUnavailableError, FileDataSource, fiveTupleKey } from './analyzers/types';
 import type { AnalysisDiagnostic, FiveTuple, MediaBinding, RtpFlow, SipCall } from './analyzers/types';
 import { restoreManualBindings } from './analyzers/h323-business';
+import { h323SignallingEventCount } from './analyzers/h323-summary';
 import { CaptureParseError } from './parsers/errors';
 import { loadAnalysisResult, saveAnalysisResult } from './result-store';
 import { STORAGE_KEY, createProject, loadWorkspace, projectInputSnapshot, serializeWorkspaceForStorage } from './workspace-data';
@@ -124,8 +125,7 @@ function projectFlows(project: Project): RtpFlow[] {
 }
 
 function projectH323EventCount(project: Project): number {
-  return (project.analysis.result?.signalling.h323.events.length ?? 0)
-    + (project.analysis.result?.media.packetEvents.length ?? 0);
+  return h323SignallingEventCount(project.analysis.result);
 }
 
 function App() {

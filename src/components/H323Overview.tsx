@@ -36,6 +36,7 @@ import type {
   VoIPAnalyzeResult,
 } from '../analyzers/types';
 import { fiveTupleKey } from '../analyzers/types';
+import { h323SignallingEventCount } from '../analyzers/h323-summary';
 import JsonTree from './JsonTree';
 import H323BusinessView from './H323BusinessView';
 import MediaTaskPanel from './MediaTaskPanel';
@@ -119,7 +120,7 @@ export default function H323Overview({ result, sources, selectedEventId, onSelec
       <Box className="view-header">
         <Box>
           <Typography className="section-kicker">SIGNALING / H.323</Typography>
-          <Box className="view-title-row"><Typography component="h1">{t('h323.title')}</Typography><Chip label={allEvents.length} size="small" /></Box>
+          <Box className="view-title-row"><Typography component="h1">{t('h323.title')}</Typography><Chip label={h323SignallingEventCount(result)} size="small" /></Box>
           <Typography component="p">{t('h323.description')}</Typography>
         </Box>
       </Box>
