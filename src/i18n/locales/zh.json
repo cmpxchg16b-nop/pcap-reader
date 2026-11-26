@@ -15,6 +15,8 @@
   },
   "common": {
     "create": "创建",
+    "delete": "删除",
+    "actions": "操作",
     "analyze": "分析",
     "analyzing": "分析中…",
     "close": "关闭",
@@ -64,7 +66,10 @@
     "recentProjects": "最近项目",
     "localWorkspace": "本地工作区",
     "storageNote": "项目与文件元数据保存在当前浏览器中，原始文件不会上传。",
-    "updatedAt": "更新于 {{date}}"
+    "updatedAt": "更新于 {{date}}",
+    "deleteProject": "删除项目",
+    "deleteProjectNamed": "删除项目“{{name}}”",
+    "deleteProjectConfirm": "确定删除项目“{{name}}”吗？其文件列表、已保存分析结果和人工映射都会从本地工作区删除。"
   },
   "workspace": {
     "currentProject": "当前项目",
@@ -174,7 +179,10 @@
     "notAnalyzed": "未分析",
     "footnote": "刷新后保留文件条目和已保存结果；如需重新分析，请重新选择文件。",
     "emptyTitle": "还没有文件数据源",
-    "emptyDescription": "支持多选 .pcap、.pcapng 和 .cap 文件。文件只在本机处理。"
+    "emptyDescription": "支持多选 .pcap、.pcapng 和 .cap 文件。文件只在本机处理。",
+    "deleteFile": "删除文件",
+    "deleteFileNamed": "删除文件“{{name}}”",
+    "deleteFileConfirm": "确定删除“{{name}}”吗？已保存的分析结果会被清除，剩余文件需要重新分析。"
   },
   "sip": {
     "title": "SIP 信令",
@@ -413,6 +421,8 @@
     "analysisFailed": "分析失败，请检查错误或重新选择文件。",
     "added": "新增 {{count}} 个文件",
     "reattached": "重新关联 {{count}} 个文件",
+    "fileDeleted": "文件“{{name}}”已删除，剩余文件需要重新分析。",
+    "projectDeleted": "项目“{{name}}”已删除。",
     "storageError": "浏览器未能保存工作区，请检查 localStorage 权限或可用空间。",
     "indexedDbError": "浏览器未能保存或恢复分析结果，请检查 IndexedDB 权限或可用空间。"
   }

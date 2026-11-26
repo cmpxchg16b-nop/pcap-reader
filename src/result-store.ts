@@ -57,3 +57,14 @@ export async function loadAnalysisResult(projectId: string): Promise<VoIPAnalyze
     request.onerror = () => reject(request.error ?? new Error('Could not read the saved analysis result.'));
   });
 }
+
+export async function deleteAnalysisResult(projectId: string): Promise<void> {
+  const database = await openDatabase();
+  await new Promise<void>((resolve, reject) => {
+    const transaction = database.transaction(RESULT_STORE, 'readwrite');
+    transaction.objectStore(RESULT_STORE).delete(projectId);
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error ?? new Error('Could not delete the analysis result.'));
+    transaction.onabort = () => reject(transaction.error ?? new Error('Deleting the analysis result was aborted.'));
+  });
+}

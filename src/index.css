@@ -193,6 +193,28 @@ input:focus-visible {
   border-top: 1px solid var(--line);
 }
 
+.project-row-shell {
+  position: relative;
+}
+
+.project-row-shell .project-row.MuiButton-root {
+  padding-right: 56px;
+}
+
+.project-delete.MuiIconButton-root {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  z-index: 1;
+  color: var(--muted);
+  transform: translateY(-50%);
+}
+
+.project-delete.MuiIconButton-root:hover {
+  color: var(--error, #c43d3d);
+  background: color-mix(in srgb, #c43d3d 9%, transparent);
+}
+
 .project-row.MuiButton-root {
   width: 100%;
   min-height: 0;

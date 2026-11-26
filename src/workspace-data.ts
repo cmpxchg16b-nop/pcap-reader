@@ -180,3 +180,33 @@ export function createProject(name: string): Project {
 export function projectInputSnapshot(project: Pick<Project, 'sources'>): string {
   return JSON.stringify(project.sources.map((source) => [source.id, source.name, source.size, source.lastModified]));
 }
+
+export function removeFileFromProject(project: Project, sourceId: string): Project {
+  const sources = project.sources.filter((source) => source.id !== sourceId);
+  if (sources.length === project.sources.length) return project;
+  return {
+    ...project,
+    updatedAt: new Date().toISOString(),
+    sources,
+    mediaBindings: [],
+    analysis: {
+      status: 'idle',
+      lastAnalyzedAt: null,
+      isStale: false,
+      error: null,
+      result: null,
+    },
+  };
+}
+
+export function removeProjectFromWorkspace(workspace: PersistedWorkspace, projectId: string): PersistedWorkspace {
+  if (!workspace.projects.some((project) => project.id === projectId)) return workspace;
+  return {
+    ...workspace,
+    activeProjectId: workspace.activeProjectId === projectId ? null : workspace.activeProjectId,
+    projects: workspace.projects.filter((project) => project.id !== projectId),
+    selectionByProject: Object.fromEntries(
+      Object.entries(workspace.selectionByProject).filter(([id]) => id !== projectId),
+    ),
+  };
+}

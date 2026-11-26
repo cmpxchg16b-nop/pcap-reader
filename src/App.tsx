@@ -16,6 +16,7 @@ import {
   Collapse,
   Container,
   Dialog,
+  DialogActions,
   DialogContent,
   DialogTitle,
   IconButton,
@@ -43,6 +44,7 @@ import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import CloseIcon from '@mui/icons-material/Close';
 import ComputerIcon from '@mui/icons-material/Computer';
 import DataObjectIcon from '@mui/icons-material/DataObject';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutlined';
 import FolderIcon from '@mui/icons-material/Folder';
 import FolderOpenIcon from '@mui/icons-material/FolderOpen';
@@ -75,8 +77,8 @@ import type { AnalysisDiagnostic, FiveTuple, MediaBinding, RtpFlow, SipCall } fr
 import { restoreManualBindings } from './analyzers/h323-business';
 import { h323SignallingEventCount } from './analyzers/h323-summary';
 import { CaptureParseError } from './parsers/errors';
-import { loadAnalysisResult, saveAnalysisResult } from './result-store';
-import { STORAGE_KEY, createProject, loadWorkspace, projectInputSnapshot, serializeWorkspaceForStorage } from './workspace-data';
+import { deleteAnalysisResult, loadAnalysisResult, saveAnalysisResult } from './result-store';
+import { STORAGE_KEY, createProject, loadWorkspace, projectInputSnapshot, removeFileFromProject, removeProjectFromWorkspace, serializeWorkspaceForStorage } from './workspace-data';
 import type {
   PersistedWorkspace,
   Project,
@@ -86,6 +88,9 @@ import type {
 
 type Notice = { type: 'success' | 'warning'; message: string };
 type SelectNode = (section: WorkspaceSection, itemId?: string | null) => void;
+type DeleteTarget =
+  | { kind: 'project'; projectId: string; name: string }
+  | { kind: 'file'; projectId: string; sourceId: string; name: string };
 
 function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
@@ -133,6 +138,7 @@ function App() {
   const [workspace, setWorkspace] = useState<PersistedWorkspace>(loadWorkspace);
   const [projectName, setProjectName] = useState('');
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [localStorageFailed, setLocalStorageFailed] = useState(false);
   const [indexedDbFailed, setIndexedDbFailed] = useState(false);
   const [analysisProgress, setAnalysisProgress] = useState<AnalysisProgress | null>(null);
@@ -306,6 +312,38 @@ function App() {
     });
   }
 
+  function discardAnalysisResult(projectId: string): void {
+    void deleteAnalysisResult(projectId).catch(() => setIndexedDbFailed(true));
+  }
+
+  function confirmDeletion(): void {
+    const target = deleteTarget;
+    if (!target) return;
+    setDeleteTarget(null);
+    const targetProject = workspace.projects.find((item) => item.id === target.projectId);
+    if (!targetProject || targetProject.analysis.status === 'running') return;
+    const hasStoredResult = !targetProject.isDemo
+      && (targetProject.analysis.resultRef === 'indexeddb' || targetProject.analysis.result?.synthetic === false);
+
+    if (target.kind === 'project') {
+      setWorkspace((current) => removeProjectFromWorkspace(current, target.projectId));
+      if (hasStoredResult) discardAnalysisResult(target.projectId);
+      setNotice({ type: 'success', message: t('notifications.projectDeleted', { name: target.name }) });
+      return;
+    }
+
+    setWorkspace((current) => ({
+      ...current,
+      projects: current.projects.map((item) => item.id === target.projectId ? removeFileFromProject(item, target.sourceId) : item),
+      selectionByProject: {
+        ...current.selectionByProject,
+        [target.projectId]: { section: 'sources', itemId: null },
+      },
+    }));
+    if (hasStoredResult) discardAnalysisResult(target.projectId);
+    setNotice({ type: 'success', message: t('notifications.fileDeleted', { name: target.name }) });
+  }
+
   async function analyzeProject() {
     if (!project || project.sources.length === 0 || project.analysis.status === 'running') return;
     const projectId = project.id;
@@ -404,6 +442,10 @@ function App() {
           onClose={closeProject}
           onSelect={selectNode}
           onAddFiles={() => fileInputRef.current?.click()}
+          onDeleteFile={(sourceId) => {
+            const source = project.sources.find((item) => item.id === sourceId);
+            if (source) setDeleteTarget({ kind: 'file', projectId: project.id, sourceId, name: source.name });
+          }}
           onSaveMediaBindings={(flowKey, ssrc, bindings) => saveMediaBindings(project.id, flowKey, ssrc, bindings)}
         />
       ) : (
@@ -414,6 +456,10 @@ function App() {
           onProjectNameChange={setProjectName}
           onCreate={handleCreateProject}
           onOpen={openProject}
+          onDelete={(projectId) => {
+            const item = workspace.projects.find((candidate) => candidate.id === projectId);
+            if (item) setDeleteTarget({ kind: 'project', projectId, name: item.name });
+          }}
         />
       )}
 
@@ -426,6 +472,17 @@ function App() {
         aria-label={t('common.selectFiles')}
         style={{ display: 'none' }}
       />
+
+      <Dialog open={deleteTarget !== null} onClose={() => setDeleteTarget(null)} data-testid="delete-confirmation">
+        <DialogTitle>{t(deleteTarget?.kind === 'project' ? 'launcher.deleteProject' : 'sources.deleteFile')}</DialogTitle>
+        <DialogContent>
+          <Typography>{deleteTarget && t(deleteTarget.kind === 'project' ? 'launcher.deleteProjectConfirm' : 'sources.deleteFileConfirm', { name: deleteTarget.name })}</Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setDeleteTarget(null)}>{t('common.cancel')}</Button>
+          <Button color="error" variant="contained" startIcon={<DeleteOutlineIcon />} onClick={confirmDeletion} data-testid="confirm-delete">{t('common.delete')}</Button>
+        </DialogActions>
+      </Dialog>
 
       <AnalysisProgressDialog progress={analysisProgress} />
 
@@ -526,9 +583,10 @@ interface ProjectLauncherProps {
   onProjectNameChange: (value: string) => void;
   onCreate: (event: FormEvent<HTMLFormElement>) => void;
   onOpen: (projectId: string) => void;
+  onDelete: (projectId: string) => void;
 }
 
-function ProjectLauncher({ projects, projectName, storageError, onProjectNameChange, onCreate, onOpen }: ProjectLauncherProps) {
+function ProjectLauncher({ projects, projectName, storageError, onProjectNameChange, onCreate, onOpen, onDelete }: ProjectLauncherProps) {
   const { t } = useTranslation();
   return (
     <Box className="launcher">
@@ -575,20 +633,33 @@ function ProjectLauncher({ projects, projectName, storageError, onProjectNameCha
           {storageError && <Alert severity="error" sx={{ mb: 2 }}>{storageError}</Alert>}
           <Box className="project-list-rows">
             {projects.map((item) => (
-              <Button className="project-row" color="inherit" type="button" key={item.id} onClick={() => onOpen(item.id)}>
-                <Box className="project-row-icon"><FolderIcon fontSize="small" /></Box>
-                <Box className="project-row-copy">
-                  <Box className="project-row-title">
-                    {item.name}
-                    {(item.isDemo || item.analysis.result?.synthetic) && <Chip className="demo-badge" label={t('common.demo')} size="small" />}
+              <Box className="project-row-shell" key={item.id}>
+                <Button className="project-row" color="inherit" type="button" onClick={() => onOpen(item.id)}>
+                  <Box className="project-row-icon"><FolderIcon fontSize="small" /></Box>
+                  <Box className="project-row-copy">
+                    <Box className="project-row-title">
+                      {item.name}
+                      {(item.isDemo || item.analysis.result?.synthetic) && <Chip className="demo-badge" label={t('common.demo')} size="small" />}
+                    </Box>
+                    <Typography component="span">
+                      {`${t('counts.sources', { count: item.sources.length })} · ${t('counts.calls', { count: projectCalls(item).length })} · ${t('counts.flows', { count: projectFlows(item).length })}`}
+                    </Typography>
+                    <Typography component="small">{t('launcher.updatedAt', { date: formatDate(item.updatedAt) })}</Typography>
                   </Box>
-                  <Typography component="span">
-                    {`${t('counts.sources', { count: item.sources.length })} · ${t('counts.calls', { count: projectCalls(item).length })} · ${t('counts.flows', { count: projectFlows(item).length })}`}
-                  </Typography>
-                  <Typography component="small">{t('launcher.updatedAt', { date: formatDate(item.updatedAt) })}</Typography>
-                </Box>
-                <ArrowForwardIcon fontSize="small" />
-              </Button>
+                  <ArrowForwardIcon fontSize="small" />
+                </Button>
+                <IconButton
+                  className="project-delete"
+                  size="small"
+                  disabled={item.analysis.status === 'running'}
+                  onClick={() => onDelete(item.id)}
+                  aria-label={t('launcher.deleteProjectNamed', { name: item.name })}
+                  title={t('common.delete')}
+                  data-testid={`delete-project-${item.id}`}
+                >
+                  <DeleteOutlineIcon fontSize="small" />
+                </IconButton>
+              </Box>
             ))}
           </Box>
         </Box>
@@ -605,6 +676,7 @@ interface WorkspaceProps {
   onClose: () => void;
   onSelect: SelectNode;
   onAddFiles: () => void;
+  onDeleteFile: (sourceId: string) => void;
   onSaveMediaBindings: (flowKey: string, ssrc: string, bindings: MediaBinding[]) => void;
 }
 
@@ -660,7 +732,7 @@ function NavBranch({ id, label, count, icon, selected, expanded, level = 0, clas
   );
 }
 
-function Workspace({ project, selection, storageError, onAnalyze, onClose, onSelect, onAddFiles, onSaveMediaBindings }: WorkspaceProps) {
+function Workspace({ project, selection, storageError, onAnalyze, onClose, onSelect, onAddFiles, onDeleteFile, onSaveMediaBindings }: WorkspaceProps) {
   const { t } = useTranslation();
   const selectedCall = projectCalls(project).find((call) => call.id === selection.itemId);
   const selectedFlow = projectFlows(project).find((flow) => fiveTupleKey(flow.fiveTuple) === selection.itemId);
@@ -881,7 +953,7 @@ function Workspace({ project, selection, storageError, onAnalyze, onClose, onSel
         <Box component="main" className="workspace-content">
           {analysisError && <Alert className="analysis-alert" severity="warning" icon={<ErrorOutlineIcon />}>{analysisError}</Alert>}
           <AnalysisDiagnostics project={project} />
-          {selection.section === 'sources' && <SourcesView project={project} onAddFiles={onAddFiles} />}
+          {selection.section === 'sources' && <SourcesView project={project} onAddFiles={onAddFiles} onDeleteFile={onDeleteFile} />}
           {selection.section === 'signaling' && <SignalingOverview project={project} onSelect={onSelect} />}
           {selection.section === 'sip' && (
             selectedCall ? <SipCallDetail call={selectedCall} onBack={() => onSelect('sip')} /> : <SipOverview calls={projectCalls(project)} onSelect={(id) => onSelect('sip', id)} />
@@ -1045,9 +1117,10 @@ function ViewHeader({ kicker, title, description, count, children }: PropsWithCh
 interface SourcesViewProps {
   project: Project;
   onAddFiles: () => void;
+  onDeleteFile: (sourceId: string) => void;
 }
 
-function SourcesView({ project, onAddFiles }: SourcesViewProps) {
+function SourcesView({ project, onAddFiles, onDeleteFile }: SourcesViewProps) {
   const { t } = useTranslation();
   const totalBytes = project.sources.reduce((sum, source) => sum + source.size, 0);
   const lastAnalyzedAt = project.analysis.lastAnalyzedAt;
@@ -1068,7 +1141,7 @@ function SourcesView({ project, onAddFiles }: SourcesViewProps) {
           </Paper>
           <TableContainer component={Paper} variant="outlined" className="table-shell">
             <Table>
-              <TableHead><TableRow><TableCell>{t('sources.fileName')}</TableCell><TableCell>{t('sources.size')}</TableCell><TableCell>{t('sources.modifiedAt')}</TableCell><TableCell>{t('sources.contentState')}</TableCell></TableRow></TableHead>
+              <TableHead><TableRow><TableCell>{t('sources.fileName')}</TableCell><TableCell>{t('sources.size')}</TableCell><TableCell>{t('sources.modifiedAt')}</TableCell><TableCell>{t('sources.contentState')}</TableCell><TableCell align="right">{t('common.actions')}</TableCell></TableRow></TableHead>
               <TableBody>
                 {project.sources.map((source) => {
                   const isAnalyzed = Boolean(
@@ -1088,6 +1161,18 @@ function SourcesView({ project, onAddFiles }: SourcesViewProps) {
                         ) : (
                           <Chip className="content-status not-analyzed" icon={<InfoIcon />} label={t('sources.notAnalyzed')} size="small" variant="outlined" />
                         )}
+                      </TableCell>
+                      <TableCell align="right">
+                        <IconButton
+                          size="small"
+                          disabled={project.analysis.status === 'running'}
+                          onClick={() => onDeleteFile(source.id)}
+                          aria-label={t('sources.deleteFileNamed', { name: source.name })}
+                          title={t('common.delete')}
+                          data-testid={`delete-file-${source.id}`}
+                        >
+                          <DeleteOutlineIcon fontSize="small" />
+                        </IconButton>
                       </TableCell>
                     </TableRow>
                   );

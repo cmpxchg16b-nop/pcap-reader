@@ -15,6 +15,8 @@
   },
   "common": {
     "create": "Create",
+    "delete": "Delete",
+    "actions": "Actions",
     "analyze": "Analyze",
     "analyzing": "Analyzing…",
     "close": "Close",
@@ -64,7 +66,10 @@
     "recentProjects": "Recent projects",
     "localWorkspace": "Local workspace",
     "storageNote": "Project and file metadata stay in this browser. Original files are never uploaded.",
-    "updatedAt": "Updated {{date}}"
+    "updatedAt": "Updated {{date}}",
+    "deleteProject": "Delete project",
+    "deleteProjectNamed": "Delete project {{name}}",
+    "deleteProjectConfirm": "Delete project “{{name}}”? Its file list, saved analysis result, and manual mappings will be removed from this workspace."
   },
   "workspace": {
     "currentProject": "Current project",
@@ -174,7 +179,10 @@
     "notAnalyzed": "Not analyzed",
     "footnote": "File entries and saved results survive a refresh. Select files again only to run a new analysis.",
     "emptyTitle": "No file data sources yet",
-    "emptyDescription": "Select multiple .pcap, .pcapng, or .cap files. Files are processed locally."
+    "emptyDescription": "Select multiple .pcap, .pcapng, or .cap files. Files are processed locally.",
+    "deleteFile": "Delete file",
+    "deleteFileNamed": "Delete file {{name}}",
+    "deleteFileConfirm": "Delete “{{name}}”? The saved analysis will be removed and the remaining files must be analyzed again."
   },
   "sip": {
     "title": "SIP signaling",
@@ -413,6 +421,8 @@
     "analysisFailed": "Analysis failed. Check the error or select the file again.",
     "added": "Added {{count}} files",
     "reattached": "Reattached {{count}} files",
+    "fileDeleted": "Deleted “{{name}}”. Analyze the remaining files again.",
+    "projectDeleted": "Project “{{name}}” deleted.",
     "storageError": "The browser could not save the workspace. Check localStorage permissions or available space.",
     "indexedDbError": "The browser could not save or restore analysis results. Check IndexedDB permissions or available space."
   }
