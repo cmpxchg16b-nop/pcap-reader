@@ -4,7 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { FileDataSource, fiveTupleKey } from '../src/analyzers/types';
 import { extractMediaSamples } from '../src/media/extract';
-import { buildMediaSamples, nalsFromLengthPrefixed, opusPacketSampleCount } from '../src/media/samples';
+import { buildMediaSamples, nalsFromLengthPrefixed, opusPacketSampleCount, parseH264Sps } from '../src/media/samples';
 import type { MediaTrackSelection, RtpPayloadPacket } from '../src/media/types';
 import data from './media-fixture-data.json';
 import { audioFlow, audioSsrc, h264PcmaPackets, opusFlow, opusSsrc, pcmuFlow, pcmuSsrc, videoFlow, videoSsrc } from './media-fixture-builder';
@@ -102,6 +102,20 @@ test('telephone-event-only capture reports no main audio instead of synthesizing
 function packet(payload: Buffer, sequence: number, timestamp: number, marker = true): RtpPayloadPacket {
   return { sourceId: 'unit', timestamp: baseTime + sequence, sourceOrder: 0, packetIndex: sequence, byteOffset: 0, sequence, extendedSequence: sequence, rtpTimestamp: timestamp, payloadType: 111, marker, payload };
 }
+
+test('invalid H264 levels are rejected before a track can reach playback or export', () => {
+  const nals = data.h264Nals.map((value) => Buffer.from(value, 'base64'));
+  const sps = nals.find((value) => (value[0] & 0x1f) === 7)!;
+  const pps = nals.find((value) => (value[0] & 0x1f) === 8)!;
+  const idr = nals.find((value) => (value[0] & 0x1f) === 5)!;
+  assert.equal(parseH264Sps(sps).width, 64);
+  const invalid = Buffer.from(sps);
+  invalid[3] = 255;
+  assert.throws(() => parseH264Sps(invalid), (error: unknown) => (error as { code?: string }).code === 'h264.invalid-sps');
+  const diagnostics: import('../src/media/types').MediaDiagnostic[] = [];
+  assert.throws(() => buildMediaSamples(track('H264'), [packet(invalid, 1, 90000), packet(pps, 2, 90000), packet(idr, 3, 90000)], stats(), diagnostics), (error: unknown) => (error as { code?: string }).code === 'h264.missing-idr');
+  assert.ok(diagnostics.some((item) => item.code === 'h264.invalid-sps' && item.message.includes('level_idc 255')));
+});
 
 test('missing parameter sets or IDR and incomplete FU sequences fail explicitly', () => {
   const nals = data.h264Nals.map((value) => Buffer.from(value, 'base64'));

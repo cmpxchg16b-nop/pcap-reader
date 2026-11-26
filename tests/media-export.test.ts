@@ -6,7 +6,7 @@ import test from 'node:test';
 import { FileDataSource, fiveTupleKey } from '../src/analyzers/types';
 import { extractMediaSamples } from '../src/media/extract';
 import { createMediaExport, mediaContainerOptions } from '../src/media/exporters';
-import type { MediaTrackSelection } from '../src/media/types';
+import type { MediaTrackSamples, MediaTrackSelection } from '../src/media/types';
 import data from './media-fixture-data.json';
 import { audioFlow, audioSsrc, opusFlow, opusSsrc, videoFlow, videoSsrc } from './media-fixture-builder';
 
@@ -69,6 +69,24 @@ test('video export remains video-only with an explicit reason when audio is abse
   assert.match(withOpus.omittedAudioReason ?? '', /Opus in MP4/);
   const mkv = createMediaExport(await extract(['rtp-remux-h264-pcma.pcap', 'rtp-opus.pcap'], [video, opus]), { container: 'mkv', mode: 'video', fileStem: 'video-opus' });
   assert.deepEqual(mkv.trackList, ['H.264', 'OPUS']);
+});
+
+test('audio-only WAV, MP4 and MKV exports ignore a malformed H264 track byte-for-byte', async () => {
+  const extracted = await extract(['rtp-remux-h264-pcma.pcap'], [video, pcma]);
+  const audio = extracted.tracks.find((track) => track.selection.kind === 'audio')!;
+  const videoTrack = extracted.tracks.find((track) => track.selection.kind === 'video')!;
+  const malformedVideo: MediaTrackSamples = {
+    ...videoTrack,
+    config: { ...videoTrack.config!, levelIdc: 255, codec: 'avc1.42C0FF', sps: Uint8Array.from([0x67, 0x42, 0xc0, 0xff]) },
+  };
+  const withMalformedVideo = { ...extracted, tracks: [malformedVideo, audio] };
+  const audioOnly = { ...extracted, tracks: [audio] };
+  for (const container of ['wav', 'mp4', 'mkv'] as const) {
+    const expected = createMediaExport(audioOnly, { container, mode: 'audio', fileStem: 'audio-only' });
+    const actual = createMediaExport(withMalformedVideo, { container, mode: 'audio', fileStem: 'audio-only' });
+    assert.deepEqual(bytes(actual), bytes(expected), container);
+    assert.deepEqual(actual.trackList, ['PCMA'], container);
+  }
 });
 
 test('capability matrix offers native Opus Ogg but never G.711 to Ogg conversion', async () => {

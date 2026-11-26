@@ -188,13 +188,17 @@ function skipScalingList(reader: BitReader, size: number): void {
   }
 }
 
+const H264_LEVEL_IDS = new Set([10, 11, 12, 13, 20, 21, 22, 30, 31, 32, 40, 41, 42, 50, 51, 52, 60, 61, 62, 63]);
+
 export function parseH264Sps(nal: Uint8Array): Omit<H264TrackConfig, 'sps' | 'pps' | 'codec'> {
   if ((nal[0] & 0x1f) !== 7) throw new MediaProcessingError('h264.invalid-sps', 'The supplied NAL is not SPS.');
   const reader = new BitReader(rbsp(nal));
   const profileIdc = reader.u(8);
   const constraintFlags = reader.u(8);
   const levelIdc = reader.u(8);
-  reader.ue();
+  if (!H264_LEVEL_IDS.has(levelIdc)) throw new MediaProcessingError('h264.invalid-sps', `SPS level_idc ${levelIdc} is not a valid H.264 level.`);
+  const spsId = reader.ue();
+  if (spsId > 31) throw new MediaProcessingError('h264.invalid-sps', 'SPS seq_parameter_set_id exceeds 31.');
   let chromaFormat = 1;
   let separateColourPlane = 0;
   if ([100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135].includes(profileIdc)) {
@@ -204,10 +208,14 @@ export function parseH264Sps(nal: Uint8Array): Omit<H264TrackConfig, 'sps' | 'pp
     reader.ue(); reader.ue(); reader.u1();
     if (reader.u1()) for (let index = 0; index < (chromaFormat === 3 ? 12 : 8); index += 1) if (reader.u1()) skipScalingList(reader, index < 6 ? 16 : 64);
   }
-  reader.ue();
+  const log2MaxFrameNum = reader.ue();
+  if (log2MaxFrameNum > 12) throw new MediaProcessingError('h264.invalid-sps', 'SPS log2_max_frame_num_minus4 exceeds 12.');
   const pictureOrderType = reader.ue();
-  if (pictureOrderType === 0) reader.ue();
-  else if (pictureOrderType === 1) {
+  if (pictureOrderType > 2) throw new MediaProcessingError('h264.invalid-sps', 'SPS pic_order_cnt_type exceeds 2.');
+  if (pictureOrderType === 0) {
+    const log2MaxPictureOrder = reader.ue();
+    if (log2MaxPictureOrder > 12) throw new MediaProcessingError('h264.invalid-sps', 'SPS log2_max_pic_order_cnt_lsb_minus4 exceeds 12.');
+  } else if (pictureOrderType === 1) {
     reader.u1(); reader.se(); reader.se();
     const count = reader.ue();
     if (count > 255) throw new MediaProcessingError('h264.invalid-sps', 'SPS picture-order cycle is unreasonably large.');
