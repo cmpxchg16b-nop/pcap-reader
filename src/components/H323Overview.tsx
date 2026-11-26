@@ -38,7 +38,7 @@ import type {
 import { fiveTupleKey } from '../analyzers/types';
 import { h323SignallingEventCount } from '../analyzers/h323-summary';
 import JsonTree from './JsonTree';
-import { H323_DISPLAY_FORMAT_OVERRIDES } from './h323-display';
+import { H323_DISPLAY_FORMAT_OVERRIDES, H323_SCALAR_FORMAT_OVERRIDES } from './h323-display';
 import H323BusinessView from './H323BusinessView';
 import MediaTaskPanel from './MediaTaskPanel';
 import { selectH323SessionMedia } from '../media/h323';
@@ -361,11 +361,11 @@ function EvidenceDialog({ event, onClose, sourceName }: {
 
               <Box component="section">
                 <Typography component="h2" variant="h6">{t('h323.evidence.correlation')}</Typography>
-                <JsonTree key={`${event.id}-correlation`} value={event.correlationHints} displayFormatOverrides={H323_DISPLAY_FORMAT_OVERRIDES} />
+                <JsonTree key={`${event.id}-correlation`} value={event.correlationHints} displayFormatOverrides={H323_DISPLAY_FORMAT_OVERRIDES} scalarFormatOverrides={H323_SCALAR_FORMAT_OVERRIDES} />
               </Box>
               <Box component="section">
                 <Typography component="h2" variant="h6">{t('h323.evidence.attributes')}</Typography>
-                <JsonTree key={`${event.id}-attributes`} value={event.attributes} displayFormatOverrides={H323_DISPLAY_FORMAT_OVERRIDES} />
+                <JsonTree key={`${event.id}-attributes`} value={event.attributes} displayFormatOverrides={H323_DISPLAY_FORMAT_OVERRIDES} scalarFormatOverrides={H323_SCALAR_FORMAT_OVERRIDES} />
               </Box>
             </Stack>
           </DialogContent>

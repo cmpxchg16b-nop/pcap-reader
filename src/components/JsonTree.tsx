@@ -3,12 +3,13 @@ import { Box, Collapse, IconButton, Typography } from '@mui/material';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import { useTranslation } from 'react-i18next';
 import type { JsonValue } from '../analyzers/types';
-import { rawValueText, resolveDisplayValue } from './json-display';
-import type { DisplayFormatOverride } from './json-display';
+import { rawValueText, resolveDisplayValue, resolveScalarValue } from './json-display';
+import type { DisplayFormatOverride, ScalarFormatOverride } from './json-display';
 
 type JsonBranch = JsonValue[] | { [key: string]: JsonValue };
 
 const NO_DISPLAY_FORMAT_OVERRIDES: readonly DisplayFormatOverride[] = [];
+const NO_SCALAR_FORMAT_OVERRIDES: readonly ScalarFormatOverride[] = [];
 
 function isBranch(value: JsonValue): value is JsonBranch {
   return value !== null && typeof value === 'object';
@@ -27,15 +28,17 @@ interface JsonTreeNodeProps {
   rootValue: JsonValue;
   level: number;
   displayFormatOverrides: readonly DisplayFormatOverride[];
+  scalarFormatOverrides: readonly ScalarFormatOverride[];
 }
 
-function JsonTreeNode({ label, path, value, rootValue, level, displayFormatOverrides }: JsonTreeNodeProps) {
+function JsonTreeNode({ label, path, value, rootValue, level, displayFormatOverrides, scalarFormatOverrides }: JsonTreeNodeProps) {
   const { t } = useTranslation();
   const childrenId = useId();
   const [expanded, setExpanded] = useState(level === 0);
-  const branch = isBranch(value) && branchEntries(value).length > 0;
+  const scalarValue = resolveScalarValue(value, path, rootValue, scalarFormatOverrides);
+  const branch = scalarValue === undefined && isBranch(value) && branchEntries(value).length > 0;
   const entries = branch ? branchEntries(value) : [];
-  const rawValue = rawValueText(value);
+  const rawValue = scalarValue ?? rawValueText(value);
   const displayValue = resolveDisplayValue(value, path, rootValue, displayFormatOverrides, rawValue);
   const toggleLabel = t(expanded ? 'workspace.collapseBranch' : 'workspace.expandBranch', { name: label });
 
@@ -87,6 +90,7 @@ function JsonTreeNode({ label, path, value, rootValue, level, displayFormatOverr
                 rootValue={rootValue}
                 level={level + 1}
                 displayFormatOverrides={displayFormatOverrides}
+                scalarFormatOverrides={scalarFormatOverrides}
               />
             ))}
           </Box>
@@ -99,9 +103,14 @@ function JsonTreeNode({ label, path, value, rootValue, level, displayFormatOverr
 interface JsonTreeProps {
   value: Record<string, JsonValue>;
   displayFormatOverrides?: readonly DisplayFormatOverride[];
+  scalarFormatOverrides?: readonly ScalarFormatOverride[];
 }
 
-export default function JsonTree({ value, displayFormatOverrides = NO_DISPLAY_FORMAT_OVERRIDES }: JsonTreeProps) {
+export default function JsonTree({
+  value,
+  displayFormatOverrides = NO_DISPLAY_FORMAT_OVERRIDES,
+  scalarFormatOverrides = NO_SCALAR_FORMAT_OVERRIDES,
+}: JsonTreeProps) {
   const { t } = useTranslation();
   const entries = Object.entries(value);
   if (entries.length === 0) return <Box className="json-tree json-tree-empty">{'{}'}</Box>;
@@ -125,6 +134,7 @@ export default function JsonTree({ value, displayFormatOverrides = NO_DISPLAY_FO
           rootValue={value}
           level={0}
           displayFormatOverrides={displayFormatOverrides}
+          scalarFormatOverrides={scalarFormatOverrides}
         />
       ))}
     </Box>

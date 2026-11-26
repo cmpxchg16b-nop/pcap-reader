@@ -13,7 +13,7 @@ import {
   anyDepth,
   valueAtJsonPath,
 } from './json-display';
-import type { DisplayFormatOverride, DisplayValueContext, DisplayValueFormatter } from './json-display';
+import type { DisplayFormatOverride, DisplayValueContext, DisplayValueFormatter, ScalarFormatOverride } from './json-display';
 
 const CODEC_LABELS: Record<string, string> = {
   H264: 'H.264', G7221: 'G.722.1', 'AMR-WB': 'AMR-WB', AAC: 'AAC', AMR: 'AMR', L16: 'L16', ILBC: 'iLBC', CN: 'Comfort noise',
@@ -89,6 +89,19 @@ function octets(value: JsonValue): Uint8Array | undefined {
   if (typeof hex !== 'string' || hex.length % 2 !== 0 || !/^[0-9a-f]*$/i.test(hex)) return undefined;
   return Uint8Array.from(hex.match(/.{2}/g) ?? [], (pair) => Number.parseInt(pair, 16));
 }
+
+const PER_OCTETS_PATTERN = {
+  type: 'object', exact: true, properties: { $octets: { type: 'string' } },
+} as const;
+
+/** PER octet strings are raw leaf bytes, not expandable objects with implementation-specific keys. */
+export const H323_SCALAR_FORMAT_OVERRIDES: readonly ScalarFormatOverride[] = [
+  [PER_OCTETS_PATTERN, (value, context) => {
+    const hex = object(value)?.$octets;
+    return typeof hex === 'string' && hex.length % 2 === 0 && /^[0-9a-f]*$/i.test(hex)
+      ? `0x${hex.toUpperCase()}` : context.rawValue;
+  }],
+];
 
 function ipv6Text(bytes: Uint8Array): string {
   const words: number[] = [];
