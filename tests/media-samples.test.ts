@@ -132,3 +132,83 @@ test('Opus packet duration parsing accepts every source packet and rejects malfo
   for (const encoded of data.opusPackets) assert.ok(opusPacketSampleCount(Buffer.from(encoded, 'base64')) > 0);
   assert.throws(() => opusPacketSampleCount(new Uint8Array()));
 });
+
+
+test('a damaged FU access unit is isolated and a later IDR restores H264 output', () => {
+  const nals = data.h264Nals.map((value) => Buffer.from(value, 'base64'));
+  const sps = nals.find((value) => (value[0] & 0x1f) === 7)!;
+  const pps = nals.find((value) => (value[0] & 0x1f) === 8)!;
+  const idr = nals.find((value) => (value[0] & 0x1f) === 5)!;
+  const nonIdr = nals.find((value) => (value[0] & 0x1f) === 1)!;
+  const split = Math.floor(idr.length / 2);
+  const indicator = (idr[0] & 0xe0) | 28;
+  const type = idr[0] & 0x1f;
+  const diagnostics: import('../src/media/types').MediaDiagnostic[] = [];
+  const result = buildMediaSamples(track('H264'), [
+    packet(sps, 1, 80000), packet(pps, 2, 80000),
+    packet(Buffer.concat([Buffer.from([indicator, 0x80 | type]), idr.subarray(1, split)]), 3, 90000, false),
+    packet(Buffer.concat([Buffer.from([indicator, 0x40 | type]), idr.subarray(split)]), 5, 90000, true),
+    packet(idr, 6, 91000), packet(nonIdr, 7, 92000),
+  ], stats(), diagnostics);
+  assert.equal(result.samples.length, 2);
+  assert.equal(result.samples[0].keyframe, true);
+  assert.equal(result.status, 'partial');
+  assert.ok(diagnostics.some((item) => item.code === 'h264.fu-sequence-gap'));
+  assert.ok(result.segments!.some((segment) => segment.droppedSamples > 0));
+});
+
+test('an IDR missing parameters does not prevent a later configured IDR from starting playback', () => {
+  const nals = data.h264Nals.map((value) => Buffer.from(value, 'base64'));
+  const sps = nals.find((value) => (value[0] & 0x1f) === 7)!;
+  const pps = nals.find((value) => (value[0] & 0x1f) === 8)!;
+  const idr = nals.find((value) => (value[0] & 0x1f) === 5)!;
+  const nonIdr = nals.find((value) => (value[0] & 0x1f) === 1)!;
+  const diagnostics: import('../src/media/types').MediaDiagnostic[] = [];
+  const result = buildMediaSamples(track('H264'), [
+    packet(idr, 1, 90000), packet(sps, 2, 91000), packet(pps, 3, 91000), packet(idr, 4, 91000), packet(nonIdr, 5, 92000),
+  ], stats(), diagnostics);
+  assert.equal(result.samples.length, 2);
+  assert.equal(result.samples[0].rtpTimestamp, 91000);
+  assert.ok(diagnostics.some((item) => item.code === 'h264.missing-parameter-sets'));
+});
+
+test('SPS changes create a new configuration generation instead of stopping the track', () => {
+  const nals = data.h264Nals.map((value) => Buffer.from(value, 'base64'));
+  const sps = nals.find((value) => (value[0] & 0x1f) === 7)!;
+  const changedSps = Buffer.from(sps);
+  changedSps[3] = changedSps[3] === 42 ? 40 : 42;
+  const pps = nals.find((value) => (value[0] & 0x1f) === 8)!;
+  const idr = nals.find((value) => (value[0] & 0x1f) === 5)!;
+  const nonIdr = nals.find((value) => (value[0] & 0x1f) === 1)!;
+  const diagnostics: import('../src/media/types').MediaDiagnostic[] = [];
+  const result = buildMediaSamples(track('H264'), [
+    packet(sps, 1, 90000), packet(pps, 2, 90000), packet(idr, 3, 90000), packet(nonIdr, 4, 91000),
+    packet(changedSps, 5, 92000), packet(pps, 6, 92000), packet(idr, 7, 92000), packet(nonIdr, 8, 93000),
+  ], stats(), diagnostics);
+  assert.equal(result.samples.length, 4);
+  assert.equal(result.configurations?.length, 2);
+  assert.equal(result.segments?.length, 2);
+  assert.notEqual(result.samples[0].configurationId, result.samples[2].configurationId);
+  assert.equal(result.status, 'degraded');
+  assert.ok(diagnostics.some((item) => item.code === 'h264.parameter-set-change'));
+});
+
+test('invalid Opus packets are isolated without discarding later valid audio', () => {
+  const valid = Buffer.from(data.opusPackets[0], 'base64');
+  const diagnostics: import('../src/media/types').MediaDiagnostic[] = [];
+  const result = buildMediaSamples(track('OPUS'), [
+    packet(Buffer.from([0xff, 0x3f]), 1, 0), packet(valid, 2, 960),
+  ], stats(), diagnostics);
+  assert.equal(result.samples.length, 1);
+  assert.equal(Buffer.from(result.samples[0].data).toString('base64'), data.opusPackets[0]);
+  assert.equal(result.status, 'partial');
+  assert.ok(diagnostics.some((item) => item.code === 'opus.invalid-packet'));
+});
+
+test('one failed selected track does not block another track or DTMF extraction', async () => {
+  const missingVideo = { ...track('H264'), payloadType: 96 };
+  const result = await extract('rtp-remux-h264-pcma.pcap', [missingVideo, track('PCMA')]);
+  assert.deepEqual(result.tracks.map((item) => item.selection.codec), ['PCMA']);
+  assert.equal(result.tracks[0].samples.length, 100);
+  assert.ok(result.diagnostics.some((item) => item.code === 'no-target-stream' && item.trackId === missingVideo.id));
+});

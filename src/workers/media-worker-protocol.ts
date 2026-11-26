@@ -1,5 +1,5 @@
 import type { WorkerSourceInput } from './capture-worker-protocol';
-import type { MediaContainer, MediaExtractionSelection, MediaDiagnostic, MediaTaskState } from '../media/types';
+import type { MediaContainer, MediaExtractionSelection, MediaDiagnostic, MediaTaskState, MediaSegmentHealth, MediaSegmentStatus } from '../media/types';
 
 export interface MediaExportRequestOptions {
   container: Exclude<MediaContainer, 'fmp4'>;
@@ -33,6 +33,8 @@ export interface MediaTrackSummary {
   missingPacketCount: number;
   telephoneEventSequenceCount: number;
   payloadByteCount: number;
+  status: MediaSegmentStatus;
+  segments: MediaSegmentHealth[];
 }
 
 export interface MediaTaskSummary {

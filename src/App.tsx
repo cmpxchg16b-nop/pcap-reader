@@ -62,6 +62,7 @@ import { useTranslation } from 'react-i18next';
 import ColorModeToggle from './components/ColorModeToggle';
 import H323Overview from './components/H323Overview';
 import MediaFlowWorkbench from './components/MediaFlowWorkbench';
+import RtpTrackTree from './components/RtpTrackTree';
 import LanguageSwitcher from './components/LanguageSwitcher';
 import i18n, { localeTagFor } from './i18n';
 import { createStaticVoIPAnalyzeResult } from './analyzers/DefaultVoIPAnalyzer';
@@ -662,7 +663,7 @@ function Workspace({ project, selection, storageError, onAnalyze, onClose, onSel
   const { t } = useTranslation();
   const selectedCall = projectCalls(project).find((call) => call.id === selection.itemId);
   const selectedFlow = projectFlows(project).find((flow) => fiveTupleKey(flow.fiveTuple) === selection.itemId);
-  const manualBindings = restoreManualBindings(project.mediaBindings ?? [], projectFlows(project), projectInputSnapshot(project));
+  const manualBindings = restoreManualBindings(project.mediaBindings ?? [], projectFlows(project), projectInputSnapshot(project), project.analysis.result?.media.bindings ?? []);
   const analysisError = project.analysis.error;
   const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SIDEBAR_WIDTH);
   const [isSidebarResizing, setIsSidebarResizing] = useState(false);
@@ -1247,6 +1248,7 @@ function MediaDetail({ flow, onBack, children }: PropsWithChildren<{ flow: RtpFl
         )}
       </Box>
 
+      <RtpTrackTree flow={flow} />
       <Paper variant="outlined" className="tuple-panel">
         <Box className="panel-heading"><Typography component="span"><SettingsEthernetIcon />{t('media.fiveTuple')}</Typography><Chip className="method-badge" label={t('media.directedFlow')} size="small" /></Box>
         <Box component="dl" className="tuple-grid">

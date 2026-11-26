@@ -13,7 +13,7 @@ export function normalizeMediaCodec(value: string): MediaCodec | 'telephone-even
 }
 
 export function trackFromBinding(binding: MediaBinding): MediaTrackSelection | null {
-  if (binding.status === 'stale' || binding.status === 'unknown') return null;
+  if (binding.status !== 'automatic' && binding.status !== 'manual') return null;
   const codec = normalizeMediaCodec(binding.codec);
   if (!codec || codec === 'telephone-event' || binding.actualPayloadType === undefined) return null;
   return {
@@ -31,10 +31,13 @@ export function defaultTrackForFlow(flow: RtpFlow, ssrc: string, bindings: Media
   const key = fiveTupleKey(flow.fiveTuple);
   const relevant = bindings.filter((binding) => binding.flowKey === key && binding.ssrc === ssrc);
   const manual = relevant.find((binding) => binding.source === 'manual' && binding.status === 'manual' && binding.mediaKind !== 'telephone-event');
-  const automatic = relevant.find((binding) => binding.source === 'automatic' && binding.status === 'automatic');
+  const automatic = relevant.find((binding) => binding.source === 'automatic' && binding.status === 'automatic' && binding.mediaKind !== 'telephone-event');
   const bound = manual ?? automatic;
   if (bound) return trackFromBinding(bound);
-  const staticTypes = flow.payloadTypes.filter((payloadType) => payloadType === 0 || payloadType === 8);
+  const observedTypes = flow.tracks
+    ? flow.tracks.filter((track) => track.ssrc === ssrc).map((track) => track.payloadType)
+    : flow.payloadTypes;
+  const staticTypes = Array.from(new Set(observedTypes)).filter((payloadType) => payloadType === 0 || payloadType === 8);
   if (staticTypes.length !== 1) return null;
   return {
     id: `static:${key}:${ssrc}:${staticTypes[0]}`,

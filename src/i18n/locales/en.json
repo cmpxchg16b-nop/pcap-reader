@@ -197,6 +197,8 @@
     "packetCount": "Packets",
     "packets": "packets",
     "totalSize": "Total size",
+    "trackBreakdown": "SSRC / PT hierarchy",
+    "trackBreakdownUnavailable": "This older saved result has no per-SSRC/PT observations. Analyze it again to view the hierarchy.",
     "payloadTypes": "Payload Type",
     "ssrc": "SSRC",
     "csrc": "CSRC",
@@ -321,6 +323,25 @@
     "unmapped": "Unmapped (do not try decoding)",
     "noEvent": "No telephone-event",
     "apply": "Apply and save mapping",
+    "confirm": "Confirm candidate and save",
+    "automatic": "{{protocol}} automatically associated {{codec}} · PT {{pt}} · {{ssrc}}. Playback and export are available directly.",
+    "manual": "Manual mapping applied: {{codec}} · PT {{pt}} · {{ssrc}}. Original {{protocol}} observations are unchanged.",
+    "needsReview": "Confirmation required: {{reason}}. Candidate flow, SSRC, and PT are retained but will not play before confirmation.",
+    "showManual": "Show mapping and manual correction",
+    "hideManual": "Hide mapping settings",
+    "reviewCandidate": "Review and confirm candidate mapping",
+    "reasons": {
+      "pt-mismatch": "Signalled and actual RTP payload types differ",
+      "multiple-flow-candidates": "Multiple equally credible flow candidates exist",
+      "multiple-ssrc-candidates": "Multiple equally credible SSRC candidates exist",
+      "multiple-track-candidates": "Multiple codec or call-track candidates exist",
+      "missing-media-address": "Signalling has no explicit RTP media address",
+      "missing-acknowledgement": "The logical channel has not been acknowledged",
+      "unsupported-codec": "The signalled codec is unsupported or its media kind is unknown",
+      "unmapped-dynamic-pt": "The dynamic PT has no credible signalling codec mapping",
+      "inactive-or-rejected": "The media channel is inactive or rejected",
+      "stale-input": "The input or call context changed"
+    },
     "dynamic": "A dynamic PT is never implicitly H.264. Select a codec from signalling or verified content.",
     "mismatch": "Signalling declares PT {{declared}}, while RTP uses PT {{actual}}. Manual mapping affects this media task only and never rewrites protocol events.",
     "stale": "The input snapshot or target flow changed. Old manual mappings are stale; review and apply them again.",
@@ -349,7 +370,9 @@
     "omittedAudio": "Audio was not mixed in: {{reason}}. Video export still succeeded.",
     "summary": "Actual media and sequence diagnostics",
     "samples": "samples",
-    "sequenceSummary": "{{events}} telephone-events · {{duplicates}} duplicate packets · {{gaps}} unexplained missing packets",
+    "segmentDamage": "Segment {{id}}: {{usable}} samples retained; {{dropped}} damaged or non-random-access units skipped.",
+    "health": { "complete": "complete", "degraded": "degraded", "partial": "partial", "unplayable": "unplayable" },
+    "sequenceSummary": "{{events}} telephone-events · {{duplicates}} duplicate packets · {{gaps}} unexplained missing packets · {{dropped}} skipped units",
     "state": {
       "idle": "Idle", "checking": "Checking capabilities", "extracting": "Extracting complete RTP", "remuxing": "Remuxing without re-encoding", "appending": "Appending MSE fragments", "ready": "Ready", "playing": "Playing", "ended": "Ended", "unsupported": "Unsupported", "failed": "Failed", "cancelled": "Cancelled", "needs-files": "Files required"
     },
@@ -364,7 +387,7 @@
       "export-size-mismatch": "Export chunks did not match the declared size; download was cancelled.",
       "h264.missing-parameter-sets": "SPS/PPS required for startup are missing.",
       "h264.missing-idr": "No complete IDR keyframe is available for reliable startup.",
-      "h264.parameter-set-change": "SPS/PPS changed mid-stream; processing stopped instead of reusing an obsolete configuration."
+      "h264.parameter-set-change": "SPS/PPS changed mid-stream; a new configuration generation waits for a compatible IDR before recovery."
     }
   },
   "notifications": {

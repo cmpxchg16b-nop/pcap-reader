@@ -1,12 +1,26 @@
 import type { H323BusinessResult } from './h323-business';
 
 export type MediaBindingSource = 'automatic' | 'manual' | 'unknown';
-export type MediaBindingStatus = 'automatic' | 'manual' | 'stale' | 'unknown';
+export type MediaBindingStatus = 'automatic' | 'manual' | 'needs-review' | 'stale' | 'unknown';
+export type MediaBindingProtocol = 'sip' | 'h323';
+export type MediaBindingReviewReason =
+  | 'pt-mismatch'
+  | 'multiple-flow-candidates'
+  | 'multiple-ssrc-candidates'
+  | 'multiple-track-candidates'
+  | 'missing-media-address'
+  | 'missing-acknowledgement'
+  | 'unsupported-codec'
+  | 'unmapped-dynamic-pt'
+  | 'inactive-or-rejected'
+  | 'stale-input';
 
 export interface MediaBinding {
   id: string;
   source: MediaBindingSource;
   status: MediaBindingStatus;
+  protocol?: MediaBindingProtocol;
+  reviewReason?: MediaBindingReviewReason;
   inputSnapshot?: string;
   projectId?: string;
   callId?: string;
@@ -218,6 +232,16 @@ export interface RtpRecognition {
   reasons: string[];
 }
 
+export interface RtpTrackObservation {
+  ssrc: string;
+  payloadType: number;
+  packetCount: number;
+  /** Complete RTP packet bytes, including headers, extensions and padding. */
+  totalBytes: number;
+  firstPacket?: PacketReference;
+  lastPacket?: PacketReference;
+}
+
 export interface RtpFlow {
   id: string;
   fiveTuple: FiveTuple;
@@ -229,6 +253,8 @@ export interface RtpFlow {
   ssrcs: string[];
   /** Contributing sources shown by the media summary. */
   csrcs: string[];
+  /** Complete per-SSRC/PT observations; independent of the capped packetEvents list. */
+  tracks?: RtpTrackObservation[];
   sourceIds?: string[];
   firstPacket?: PacketReference;
   lastPacket?: PacketReference;

@@ -71,6 +71,23 @@ export interface MediaSample {
   keyframe: boolean;
   /** Number of encoded source samples (G.711 bytes or Opus 48 kHz sample duration). */
   sourceSampleCount: number;
+  configurationId?: string;
+  segmentId?: string;
+}
+
+export type MediaSegmentStatus = 'complete' | 'degraded' | 'partial' | 'unplayable';
+export interface MediaSegmentHealth {
+  segmentId: string;
+  trackId: string;
+  mappingGeneration: string;
+  configurationGeneration?: string;
+  timelineGeneration: string;
+  status: MediaSegmentStatus;
+  usableSamples: number;
+  droppedSamples: number;
+  firstUsableCaptureTime?: number;
+  lastUsableCaptureTime?: number;
+  diagnostics: MediaDiagnostic[];
 }
 
 export interface MediaTrackSamples {
@@ -78,6 +95,10 @@ export interface MediaTrackSamples {
   clockRate: 8000 | 48000 | 1000000;
   samples: MediaSample[];
   config?: H264TrackConfig;
+  /** Distinct in-band configurations retained as evidence for local recovery and diagnostics. */
+  configurations?: H264TrackConfig[];
+  segments?: MediaSegmentHealth[];
+  status?: MediaSegmentStatus;
   firstCaptureTimestamp?: number;
   lastCaptureTimestamp?: number;
   durationMs: number;

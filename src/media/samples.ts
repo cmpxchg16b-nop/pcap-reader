@@ -2,6 +2,7 @@ import type {
   H264TrackConfig,
   MediaDiagnostic,
   MediaSample,
+  MediaSegmentHealth,
   MediaTrackSamples,
   MediaTrackSelection,
   RtpPayloadPacket,
@@ -221,48 +222,135 @@ export function parseH264Sps(nal: Uint8Array): Omit<H264TrackConfig, 'sps' | 'pp
   return { profileIdc, constraintFlags, levelIdc, width, height };
 }
 
-function h264Samples(packets: RtpPayloadPacket[], selection: MediaTrackSelection, diagnostics: MediaDiagnostic[]): Pick<MediaTrackSamples, 'samples' | 'config' | 'durationMs'> {
+function configurationIdentifier(config: H264TrackConfig): string {
+  let hash = 0x811c9dc5;
+  for (const bytes of [config.sps, config.pps]) {
+    for (const byte of bytes) {
+      hash ^= byte;
+      hash = Math.imul(hash, 0x01000193) >>> 0;
+    }
+  }
+  return `h264-config-${hash.toString(16).padStart(8, '0')}`;
+}
+
+function h264Samples(packets: RtpPayloadPacket[], selection: MediaTrackSelection, diagnostics: MediaDiagnostic[]): Pick<MediaTrackSamples, 'samples' | 'config' | 'configurations' | 'segments' | 'status' | 'durationMs'> {
+  const diagnosticCountBefore = diagnostics.length;
   const units = depacketizeH264(packets, diagnostics, selection.id);
+  const damagedUnits = diagnostics.slice(diagnosticCountBefore).filter((item) => item.severity === 'error').length;
   let sps: Uint8Array | undefined;
   let pps: Uint8Array | undefined;
-  let config: H264TrackConfig | undefined;
+  let activeConfig: H264TrackConfig | undefined;
+  let activeConfigurationId: string | undefined;
+  let awaitingKeyframe = false;
   let sawIdr = false;
-  const accepted: Array<{ unit: AccessUnit; nals: Uint8Array[]; keyframe: boolean }> = [];
+  let sawAnyIdr = false;
+  let missingParameters = false;
+  let skippedUnits = damagedUnits;
+  const configurations: H264TrackConfig[] = [];
+  const configurationIds = new Set<string>();
+  const accepted: Array<{ unit: AccessUnit; nals: Uint8Array[]; keyframe: boolean; config: H264TrackConfig; configurationId: string; droppedBefore: number }> = [];
+
   for (const unit of units) {
+    let parametersChanged = false;
     for (const nal of unit.nals) {
       const type = nal[0] & 0x1f;
-      if (type === 7) {
-        if (sps && !bytesEqual(sps, nal)) throw new MediaProcessingError('h264.parameter-set-change', 'SPS changed mid-stream; this version stops instead of reusing an obsolete decoder configuration.', selection.id);
+      if (type === 7 && (!sps || !bytesEqual(sps, nal))) {
+        parametersChanged = sps !== undefined;
         sps = nal;
-      } else if (type === 8) {
-        if (pps && !bytesEqual(pps, nal)) throw new MediaProcessingError('h264.parameter-set-change', 'PPS changed mid-stream; this version stops instead of reusing an obsolete decoder configuration.', selection.id);
+      } else if (type === 8 && (!pps || !bytesEqual(pps, nal))) {
+        parametersChanged = pps !== undefined;
         pps = nal;
       }
+    }
+    if (parametersChanged && activeConfig) {
+      awaitingKeyframe = true;
+      diagnostics.push({ severity: 'warning', code: 'h264.parameter-set-change', message: 'SPS/PPS changed; subsequent media waits for a compatible IDR and a new configuration generation.', trackId: selection.id });
     }
     const keyframe = unit.nals.some((nal) => (nal[0] & 0x1f) === 5);
     const hasVcl = unit.nals.some((nal) => [1, 2, 3, 4, 5].includes(nal[0] & 0x1f));
     if (!hasVcl) continue;
-    if (!sawIdr && !keyframe) {
-      diagnostics.push({ severity: 'warning', code: 'h264.non-idr-prefix', message: 'A non-IDR access unit before the first captured keyframe was not emitted.', trackId: selection.id });
+    if (keyframe) sawAnyIdr = true;
+    if (keyframe) {
+      if (!sps || !pps) {
+        missingParameters = true;
+        skippedUnits += 1;
+        diagnostics.push({ severity: 'warning', code: 'h264.missing-parameter-sets', message: 'An IDR without usable SPS/PPS was isolated; later parameter sets and IDRs can still recover playback.', trackId: selection.id });
+        awaitingKeyframe = true;
+        continue;
+      }
+      try {
+        const parsed = parseH264Sps(sps);
+        const candidate: H264TrackConfig = { ...parsed, sps, pps, codec: `avc1.${[parsed.profileIdc, parsed.constraintFlags, parsed.levelIdc].map((value) => value.toString(16).padStart(2, '0')).join('').toUpperCase()}` };
+        const candidateId = configurationIdentifier(candidate);
+        if (!configurationIds.has(candidateId)) {
+          configurationIds.add(candidateId);
+          configurations.push(candidate);
+        }
+        activeConfig = candidate;
+        activeConfigurationId = candidateId;
+        awaitingKeyframe = false;
+        sawIdr = true;
+      } catch (error) {
+        if (!(error instanceof MediaProcessingError)) throw error;
+        skippedUnits += 1;
+        diagnostics.push({ severity: 'warning', code: error.code, message: `${error.message} The affected IDR was skipped.`, trackId: selection.id });
+        awaitingKeyframe = true;
+        continue;
+      }
+    }
+    if (!sawIdr || awaitingKeyframe || !activeConfig || !activeConfigurationId || !sps || !pps) {
+      if (!keyframe) {
+        skippedUnits += 1;
+        diagnostics.push({ severity: 'warning', code: awaitingKeyframe ? 'h264.awaiting-configuration-idr' : 'h264.non-idr-prefix', message: awaitingKeyframe ? 'A non-IDR access unit was isolated while waiting for the new configuration first keyframe.' : 'A non-IDR access unit before the first captured keyframe was not emitted.', trackId: selection.id });
+      }
       continue;
     }
-    if (keyframe) {
-      if (!sps || !pps) throw new MediaProcessingError('h264.missing-parameter-sets', 'The first IDR lacks captured SPS or PPS; playback cannot start reliably.', selection.id);
-      if (!config) {
-        const parsed = parseH264Sps(sps);
-        config = { ...parsed, sps, pps, codec: `avc1.${[parsed.profileIdc, parsed.constraintFlags, parsed.levelIdc].map((value) => value.toString(16).padStart(2, '0')).join('').toUpperCase()}` };
-      }
-      sawIdr = true;
-    }
-    if (!config || !sps || !pps) continue;
     const names = new Set(unit.nals.map((nal) => nal[0] & 0x1f));
-    const withParameters = keyframe ? [...(!names.has(7) ? [sps] : []), ...(!names.has(8) ? [pps] : []), ...unit.nals] : unit.nals;
-    accepted.push({ unit, nals: withParameters, keyframe });
+    const withParameters = keyframe ? [...(!names.has(7) ? [activeConfig.sps] : []), ...(!names.has(8) ? [activeConfig.pps] : []), ...unit.nals] : unit.nals;
+    accepted.push({ unit, nals: withParameters, keyframe, config: activeConfig, configurationId: activeConfigurationId, droppedBefore: skippedUnits });
+    skippedUnits = 0;
   }
-  if (!sawIdr || !config) throw new MediaProcessingError('h264.missing-idr', 'No complete IDR access unit with usable SPS/PPS was found.', selection.id);
-  if (accepted.length === 0) throw new MediaProcessingError('h264.no-samples', 'No complete H.264 video access units remain after validation.', selection.id);
+
+  if (accepted.length === 0) {
+    if (missingParameters) throw new MediaProcessingError('h264.missing-parameter-sets', 'No complete IDR access unit with usable SPS/PPS was found.', selection.id);
+    if (!sawAnyIdr || !sawIdr) throw new MediaProcessingError('h264.missing-idr', 'No complete IDR access unit with usable SPS/PPS was found.', selection.id);
+    throw new MediaProcessingError('h264.no-samples', 'No complete H.264 video access units remain after validation.', selection.id);
+  }
+
   const first = accepted[0].unit.captureTimestamp;
+  const segments: NonNullable<MediaTrackSamples['segments']> = [];
+  let timelineGeneration = 0;
+  let previousCapture: number | undefined;
+  let previousRtp: number | undefined;
+  let currentSegment: MediaSegmentHealth | undefined;
   const samples: MediaSample[] = accepted.map((item, index) => {
+    if (previousCapture !== undefined && (item.unit.captureTimestamp < previousCapture || ((item.unit.rtpTimestamp - (previousRtp ?? item.unit.rtpTimestamp)) >>> 0) >= 0x80000000)) {
+      timelineGeneration += 1;
+      diagnostics.push({ severity: 'warning', code: 'media.timeline-restart', message: 'Capture/RTP timing moved backwards; a new local timeline generation was created.', trackId: selection.id });
+    }
+    if (!currentSegment || currentSegment.configurationGeneration !== item.configurationId || currentSegment.timelineGeneration !== String(timelineGeneration)) {
+      currentSegment = {
+        segmentId: `${selection.id}:segment-${segments.length}`,
+        trackId: selection.id,
+        mappingGeneration: selection.id,
+        configurationGeneration: item.configurationId,
+        timelineGeneration: String(timelineGeneration),
+        status: item.droppedBefore > 0 ? 'partial' : 'complete',
+        usableSamples: 0,
+        droppedSamples: item.droppedBefore,
+        diagnostics: item.droppedBefore > 0 ? [{ severity: 'warning', code: 'h264.samples-skipped', message: `${item.droppedBefore} damaged or non-random-access access unit(s) were skipped before this segment.`, trackId: selection.id }] : [],
+      };
+      segments.push(currentSegment);
+    } else if (item.droppedBefore > 0) {
+      currentSegment.droppedSamples += item.droppedBefore;
+      currentSegment.status = 'partial';
+      currentSegment.diagnostics.push({ severity: 'warning', code: 'h264.samples-skipped', message: `${item.droppedBefore} damaged or non-random-access access unit(s) were skipped before this sample.`, trackId: selection.id });
+    }
+    currentSegment.usableSamples += 1;
+    currentSegment.firstUsableCaptureTime ??= item.unit.captureTimestamp;
+    currentSegment.lastUsableCaptureTime = item.unit.captureTimestamp;
+    previousCapture = item.unit.captureTimestamp;
+    previousRtp = item.unit.rtpTimestamp;
     const presentationTimeMs = item.unit.captureTimestamp - first;
     const next = accepted[index + 1]?.unit.captureTimestamp;
     const previous = accepted[index - 1]?.unit.captureTimestamp;
@@ -271,10 +359,24 @@ function h264Samples(packets: RtpPayloadPacket[], selection: MediaTrackSelection
     return {
       data: lengthPrefixedNals(item.nals), presentationTimeMs, durationMs, captureTimestamp: item.unit.captureTimestamp,
       rtpTimestamp: item.unit.rtpTimestamp, keyframe: item.keyframe, sourceSampleCount: 1,
+      configurationId: item.configurationId, segmentId: currentSegment.segmentId,
     };
   });
+  if (skippedUnits > 0 && currentSegment) {
+    currentSegment.droppedSamples += skippedUnits;
+    currentSegment.status = 'partial';
+    currentSegment.diagnostics.push({ severity: 'warning', code: 'h264.samples-skipped', message: `${skippedUnits} trailing damaged or non-random-access access unit(s) were skipped.`, trackId: selection.id });
+  }
   const last = samples[samples.length - 1];
-  return { samples, config, durationMs: last.presentationTimeMs + last.durationMs };
+  const droppedSamples = segments.reduce((sum, segment) => sum + segment.droppedSamples, 0);
+  return {
+    samples,
+    config: accepted[0].config,
+    configurations,
+    segments,
+    status: droppedSamples > 0 ? 'partial' : diagnostics.some((item) => item.trackId === selection.id && item.severity !== 'info') ? 'degraded' : 'complete',
+    durationMs: last.presentationTimeMs + last.durationMs,
+  };
 }
 
 function opusFrameLength(bytes: Uint8Array, offset: number): { length: number; bytes: number } {
@@ -335,18 +437,27 @@ export function opusPacketSampleCount(payload: Uint8Array): number {
   return Math.round(durationMs * 48);
 }
 
-function packetizedAudioSamples(packets: RtpPayloadPacket[], selection: MediaTrackSelection): Pick<MediaTrackSamples, 'samples' | 'durationMs' | 'clockRate'> {
+function packetizedAudioSamples(packets: RtpPayloadPacket[], selection: MediaTrackSelection, diagnostics: MediaDiagnostic[]): Pick<MediaTrackSamples, 'samples' | 'durationMs' | 'clockRate'> {
   const first = packets[0].timestamp;
   const samples: MediaSample[] = [];
   for (const packet of packets) {
     const payload = packet.payload ?? new Uint8Array();
-    if (payload.length === 0) continue;
-    const sourceSampleCount = selection.codec === 'OPUS' ? opusPacketSampleCount(payload) : payload.length;
-    const durationMs = sourceSampleCount * 1000 / (selection.codec === 'OPUS' ? 48000 : 8000);
-    samples.push({ data: payload.slice(), presentationTimeMs: packet.timestamp - first, durationMs, captureTimestamp: packet.timestamp, rtpTimestamp: packet.rtpTimestamp, keyframe: true, sourceSampleCount });
+    if (payload.length === 0) {
+      diagnostics.push({ severity: 'warning', code: 'audio.empty-payload', message: 'An empty audio RTP payload was skipped without affecting later packets.', trackId: selection.id, sourceId: packet.sourceId, packetIndex: packet.packetIndex });
+      continue;
+    }
+    try {
+      const sourceSampleCount = selection.codec === 'OPUS' ? opusPacketSampleCount(payload) : payload.length;
+      const durationMs = sourceSampleCount * 1000 / (selection.codec === 'OPUS' ? 48000 : 8000);
+      samples.push({ data: payload.slice(), presentationTimeMs: packet.timestamp - first, durationMs, captureTimestamp: packet.timestamp, rtpTimestamp: packet.rtpTimestamp, keyframe: true, sourceSampleCount, segmentId: `${selection.id}:segment-0` });
+    } catch (error) {
+      if (!(error instanceof MediaProcessingError)) throw error;
+      diagnostics.push({ severity: 'warning', code: error.code, message: `${error.message} Only this audio packet was skipped.`, trackId: selection.id, sourceId: packet.sourceId, packetIndex: packet.packetIndex });
+    }
   }
+  if (samples.length === 0) throw new MediaProcessingError('audio.no-valid-samples', 'No structurally usable audio packets remain after local validation.', selection.id);
   const last = samples[samples.length - 1];
-  return { samples, durationMs: last ? last.presentationTimeMs + last.durationMs : 0, clockRate: selection.codec === 'OPUS' ? 48000 : 8000 };
+  return { samples, durationMs: last.presentationTimeMs + last.durationMs, clockRate: selection.codec === 'OPUS' ? 48000 : 8000 };
 }
 
 interface TrackStats {
@@ -361,11 +472,27 @@ interface TrackStats {
 export function buildMediaSamples(selection: MediaTrackSelection, packets: RtpPayloadPacket[], stats: TrackStats, diagnostics: MediaDiagnostic[]): MediaTrackSamples {
   if (selection.kind === 'video' && selection.codec !== 'H264') throw new MediaProcessingError('codec-kind-mismatch', 'Only H.264 is a supported video selection.', selection.id);
   if (selection.kind === 'audio' && selection.codec === 'H264') throw new MediaProcessingError('codec-kind-mismatch', 'H.264 cannot be selected as audio.', selection.id);
-  const built = selection.codec === 'H264' ? { ...h264Samples(packets, selection, diagnostics), clockRate: 1000000 as const }
-    : packetizedAudioSamples(packets, selection);
+  const built: Pick<MediaTrackSamples, 'samples' | 'durationMs' | 'clockRate' | 'config' | 'configurations' | 'segments' | 'status'> = selection.codec === 'H264'
+    ? { ...h264Samples(packets, selection, diagnostics), clockRate: 1000000 as const }
+    : packetizedAudioSamples(packets, selection, diagnostics);
+  const trackDiagnostics = diagnostics.filter((item) => item.trackId === selection.id);
+  const locallyDropped = Math.max(0, packets.length - built.samples.length);
+  const builtStatus = built.status;
+  const builtSegments = built.segments;
+  const status: NonNullable<MediaTrackSamples['status']> = builtStatus === 'partial' || locallyDropped > 0 && selection.codec !== 'H264'
+    ? 'partial' : stats.missingPacketCount > 0 || trackDiagnostics.some((item) => item.severity !== 'info') ? 'degraded' : 'complete';
+  const segments: MediaSegmentHealth[] = builtSegments ?? [{
+    segmentId: `${selection.id}:segment-0`, trackId: selection.id, mappingGeneration: selection.id,
+    timelineGeneration: 'capture-arrival', status, usableSamples: built.samples.length,
+    droppedSamples: locallyDropped, diagnostics: trackDiagnostics,
+    firstUsableCaptureTime: built.samples[0]?.captureTimestamp,
+    lastUsableCaptureTime: built.samples[built.samples.length - 1]?.captureTimestamp,
+  }];
   return {
     selection,
     ...built,
+    status,
+    segments,
     samples: built.samples,
     firstCaptureTimestamp: packets[0].timestamp,
     lastCaptureTimestamp: packets[packets.length - 1].timestamp,

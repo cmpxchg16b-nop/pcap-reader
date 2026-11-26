@@ -209,6 +209,16 @@ export async function extractMediaSamples(
       });
       streams.set(key, capture);
     }
+    for (const diagnostic of captureDiagnostics.finish()) {
+      if (!['capture.truncated', 'capture.invalid', 'packet.truncated', 'packet.invalid', 'packet.fragmented'].includes(diagnostic.code)) continue;
+      diagnostics.push({
+        severity: diagnostic.severity,
+        code: diagnostic.code,
+        message: diagnostic.message,
+        sourceId: diagnostic.sourceId,
+        packetIndex: diagnostic.packetIndex,
+      });
+    }
     filesRead += 1;
     onProgress?.(packetsExamined);
   }
@@ -230,29 +240,40 @@ export async function extractMediaSamples(
   }
 
   const tracks: MediaTrackSamples[] = [];
+  const failures: MediaProcessingError[] = [];
   for (const [key, trackSelections] of trackByStream) {
     const capture = streams.get(key);
     for (const trackSelection of trackSelections) {
       const selected = capture?.records.filter((record) => record.payloadType === trackSelection.payloadType && record.payload) ?? [];
       if (selected.length === 0) {
         const hasEvents = (capture?.records.some((record) => (eventByStream.get(key) ?? []).some((event) => event.payloadType === record.payloadType)) ?? false);
-        throw new MediaProcessingError(trackSelection.kind === 'audio' && hasEvents ? 'no-main-audio' : 'no-target-stream', trackSelection.kind === 'audio' && hasEvents ? 'Only telephone-event packets were found; there is no playable main audio.' : 'No packets matched the selected flow, SSRC, and payload type.', trackSelection.id);
+        const failure = new MediaProcessingError(trackSelection.kind === 'audio' && hasEvents ? 'no-main-audio' : 'no-target-stream', trackSelection.kind === 'audio' && hasEvents ? 'Only telephone-event packets were found; there is no playable main audio.' : 'No packets matched the selected flow, SSRC, and payload type.', trackSelection.id);
+        failures.push(failure);
+        diagnostics.push({ severity: 'error', code: failure.code, message: failure.message, trackId: trackSelection.id });
+        continue;
       }
       const inputPacketCount = capture?.records.filter((record) => record.payloadType === trackSelection.payloadType).length ?? selected.length;
       const duplicatePacketCount = capture?.duplicates.filter((record) => record.payloadType === trackSelection.payloadType).length ?? 0;
       const discardedPacketCount = capture?.discarded.filter((record) => record.payloadType === trackSelection.payloadType).length ?? 0;
       const eventTypes = new Set((eventByStream.get(key) ?? []).map((event) => event.payloadType));
-      const track = buildMediaSamples(trackSelection, selected, {
-        inputPacketCount,
-        duplicatePacketCount,
-        discardedPacketCount,
-        sequenceGapCount: capture?.gaps ?? 0,
-        missingPacketCount: capture?.missing ?? 0,
-        telephoneEventSequenceCount: capture?.records.filter((record) => eventTypes.has(record.payloadType)).length ?? 0,
-      }, diagnostics);
-      tracks.push(track);
+      try {
+        const track = buildMediaSamples(trackSelection, selected, {
+          inputPacketCount,
+          duplicatePacketCount,
+          discardedPacketCount,
+          sequenceGapCount: capture?.gaps ?? 0,
+          missingPacketCount: capture?.missing ?? 0,
+          telephoneEventSequenceCount: capture?.records.filter((record) => eventTypes.has(record.payloadType)).length ?? 0,
+        }, diagnostics);
+        tracks.push(track);
+      } catch (error) {
+        if (!(error instanceof MediaProcessingError)) throw error;
+        failures.push(error);
+        diagnostics.push({ severity: 'error', code: error.code, message: `${error.message} Other selected tracks remain eligible for playback or export.`, trackId: trackSelection.id });
+      }
     }
   }
+  if (tracks.length === 0 && failures.length > 0) throw failures[0];
   telephoneEvents.sort((a, b) => a.captureTimestamp - b.captureTimestamp || a.flowKey.localeCompare(b.flowKey));
   return { tracks, telephoneEvents, diagnostics, filesRead, packetsExamined, matchedPacketCount };
 }

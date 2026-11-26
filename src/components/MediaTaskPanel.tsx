@@ -159,8 +159,17 @@ export default function MediaTaskPanel({ sources, selection, fileStem, onReattac
       {[playbackSummary, exportSummary].filter((summary): summary is MediaTaskSummary => Boolean(summary)).map((summary, index) => (
         <Paper variant="outlined" sx={{ p: 2 }} key={index} data-testid="media-summary">
           <Typography component="strong">{t('mediaTask.summary')}</Typography>
-          <Box sx={{ mt: 1 }}>{summary.tracks.map((track) => <Chip key={track.id} size="small" sx={{ mr: 0.5, mb: 0.5 }} label={`${track.codec} · PT ${track.actualPayloadType} · ${track.sampleCount} ${t('mediaTask.samples')} · ${(track.durationMs / 1000).toFixed(3)} s`} />)}</Box>
-          <Typography component="small">{t('mediaTask.sequenceSummary', { events: summary.telephoneEventCount, duplicates: summary.tracks.reduce((sum, track) => sum + track.duplicatePacketCount, 0), gaps: summary.tracks.reduce((sum, track) => sum + track.missingPacketCount, 0) })}</Typography>
+          <Box sx={{ mt: 1 }}>{summary.tracks.map((track) => (
+            <Box key={track.id} sx={{ mb: 1 }}>
+              <Chip size="small" sx={{ mr: 0.5, mb: 0.5 }} label={`${track.codec} · PT ${track.actualPayloadType} · ${t(`mediaTask.health.${track.status}`)} · ${track.sampleCount} ${t('mediaTask.samples')} · ${(track.durationMs / 1000).toFixed(3)} s`} />
+              {track.segments.filter((segment) => segment.droppedSamples > 0).map((segment) => (
+                <Typography component="small" sx={{ display: 'block' }} key={segment.segmentId}>
+                  {t('mediaTask.segmentDamage', { id: segment.segmentId, usable: segment.usableSamples, dropped: segment.droppedSamples })}
+                </Typography>
+              ))}
+            </Box>
+          ))}</Box>
+          <Typography component="small">{t('mediaTask.sequenceSummary', { events: summary.telephoneEventCount, duplicates: summary.tracks.reduce((sum, track) => sum + track.duplicatePacketCount, 0), gaps: summary.tracks.reduce((sum, track) => sum + track.missingPacketCount, 0), dropped: summary.tracks.reduce((sum, track) => sum + track.segments.reduce((total, segment) => total + segment.droppedSamples, 0), 0) })}</Typography>
           {summary.diagnostics.map((diagnostic, diagnosticIndex) => <Typography component="small" sx={{ display: 'block' }} key={diagnosticIndex}>{diagnostic.code} · {diagnostic.message}</Typography>)}
         </Paper>
       ))}

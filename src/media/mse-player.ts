@@ -1,4 +1,4 @@
-import type { MediaTaskState } from './types';
+import type { MediaDiagnostic, MediaTaskState } from './types';
 import type { MediaTaskSummary, MediaWorkerResponse, MediaWorkerStart } from '../workers/media-worker-protocol';
 
 interface MseCallbacks {
@@ -19,6 +19,9 @@ export class MsePlaybackSession {
   private chain: Promise<void> = Promise.resolve();
   private durationMs = 0;
   private summary: MediaTaskSummary | null = null;
+  private fragmentDiagnostics: MediaDiagnostic[] = [];
+  private appendedFragments = 0;
+  private skippedFragments = 0;
   private disposed = false;
   private generation = 0;
 
@@ -30,6 +33,9 @@ export class MsePlaybackSession {
     const generation = this.generation;
     this.taskId = request.taskId;
     this.summary = null;
+    this.fragmentDiagnostics = [];
+    this.appendedFragments = 0;
+    this.skippedFragments = 0;
     this.durationMs = 0;
     this.chain = Promise.resolve();
     this.callbacks.onState('checking');
@@ -88,13 +94,26 @@ export class MsePlaybackSession {
       return;
     }
     if (message.type === 'playback-fragment') {
-      await this.append(exactBuffer(message.data), generation);
+      try {
+        await this.append(exactBuffer(message.data), generation);
+        this.appendedFragments += 1;
+      } catch (error) {
+        this.skippedFragments += 1;
+        this.fragmentDiagnostics.push({
+          severity: 'warning',
+          code: 'mse.fragment-skipped',
+          message: `MSE fragment ${message.sequence} for track ${message.trackId} was skipped; later fragments will still be attempted. ${error instanceof Error ? error.message : String(error)}`,
+          trackId: String(message.trackId),
+        });
+      }
       return;
     }
     if (message.type === 'complete') {
       if (this.disposed || generation !== this.generation) return;
-      this.summary = message.summary;
-      this.callbacks.onSummary(message.summary);
+      if (this.appendedFragments === 0 && this.skippedFragments > 0) throw new Error('No media fragment could be appended; playback is not marked ready.');
+      const summary = { ...message.summary, diagnostics: [...message.summary.diagnostics, ...this.fragmentDiagnostics] };
+      this.summary = summary;
+      this.callbacks.onSummary(summary);
       if (this.mediaSource && this.mediaSource.readyState === 'open') {
         if (this.durationMs > 0) this.mediaSource.duration = this.durationMs / 1000;
         this.mediaSource.endOfStream();

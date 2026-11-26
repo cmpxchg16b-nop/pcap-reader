@@ -197,6 +197,8 @@
     "packetCount": "包数量",
     "packets": "数据包",
     "totalSize": "总大小",
+    "trackBreakdown": "SSRC／PT 分层统计",
+    "trackBreakdownUnavailable": "旧版保存结果没有逐 SSRC／PT 观察，请重新分析后查看。",
     "payloadTypes": "Payload Type",
     "ssrc": "SSRC",
     "csrc": "CSRC",
@@ -321,6 +323,25 @@
     "unmapped": "未映射（不尝试解码）",
     "noEvent": "无 telephone-event",
     "apply": "应用并保存映射",
+    "confirm": "确认候选并保存",
+    "automatic": "{{protocol}} 已自动关联 {{codec}} · PT {{pt}} · {{ssrc}}，可直接播放或导出。",
+    "manual": "已应用人工映射：{{codec}} · PT {{pt}} · {{ssrc}}；原始 {{protocol}} 信令观察保持不变。",
+    "needsReview": "需要确认：{{reason}}。已保留候选 flow、SSRC 和 PT，确认前不会用于播放。",
+    "showManual": "显示映射与人工修正",
+    "hideManual": "收起映射设置",
+    "reviewCandidate": "核对并确认候选映射",
+    "reasons": {
+      "pt-mismatch": "信令声明 PT 与实际 RTP PT 不一致",
+      "multiple-flow-candidates": "存在多个同样可信的 flow 候选",
+      "multiple-ssrc-candidates": "存在多个同样可信的 SSRC 候选",
+      "multiple-track-candidates": "存在多个编码或呼叫轨道候选",
+      "missing-media-address": "信令缺少明确的 RTP 媒体地址",
+      "missing-acknowledgement": "逻辑通道尚未确认",
+      "unsupported-codec": "信令编码不受支持或媒体种类未知",
+      "unmapped-dynamic-pt": "动态 PT 没有可信的信令编码映射",
+      "inactive-or-rejected": "媒体通道已停用或被拒绝",
+      "stale-input": "输入或呼叫上下文已经变化"
+    },
     "dynamic": "动态 PT 不会自动视为 H.264。请依据信令或实际内容明确选择编码。",
     "mismatch": "信令声明 PT {{declared}}，实际 RTP PT {{actual}}。人工映射只影响本次媒体任务，不改写原始事件。",
     "stale": "输入快照或目标 flow 已变化，旧人工映射已标为失效；请核对后重新应用。",
@@ -349,7 +370,9 @@
     "omittedAudio": "未混入音频：{{reason}}。视频导出仍成功。",
     "summary": "实际媒体与序列诊断",
     "samples": "个样本",
-    "sequenceSummary": "telephone-event {{events}} 个 · 重复包 {{duplicates}} 个 · 未解释缺口 {{gaps}} 个",
+    "segmentDamage": "媒体段 {{id}}：保留 {{usable}} 个样本，跳过 {{dropped}} 个受损或不可起播单元。",
+    "health": { "complete": "完整", "degraded": "降级", "partial": "部分可用", "unplayable": "不可播放" },
+    "sequenceSummary": "telephone-event {{events}} 个 · 重复包 {{duplicates}} 个 · 未解释缺口 {{gaps}} 个 · 跳过单元 {{dropped}} 个",
     "state": {
       "idle": "空闲", "checking": "检查能力", "extracting": "完整提取 RTP", "remuxing": "无转码重封装", "appending": "追加 MSE 片段", "ready": "就绪", "playing": "播放中", "ended": "已结束", "unsupported": "不支持", "failed": "失败", "cancelled": "已取消", "needs-files": "需要重选文件"
     },
@@ -364,7 +387,7 @@
       "export-size-mismatch": "导出片段总字节数与摘要不一致，下载已取消。",
       "h264.missing-parameter-sets": "缺少可用于起播的 SPS／PPS。",
       "h264.missing-idr": "缺少完整 IDR 关键帧，无法从当前位置可靠起播。",
-      "h264.parameter-set-change": "SPS／PPS 中途变化，当前版本已停止而不是沿用旧配置。"
+      "h264.parameter-set-change": "SPS／PPS 中途变化，已建立新配置代次；后续媒体等待兼容 IDR 恢复。"
     }
   },
   "notifications": {

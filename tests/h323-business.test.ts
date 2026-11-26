@@ -147,17 +147,55 @@ test('keep-alive registration refreshes one session and duplicate inputs are det
   assert.deepEqual(buildH323Business(input, []), business);
 });
 
-test('acknowledged media survives later close and actual PT mismatch is not rewritten', async () => {
+test('acknowledged static G711 survives later close and binds standard PT 8 automatically', async () => {
+  const result = await analyze('h323-slow-start.pcap');
+  const flow = structuredClone(result.media.rtpFlows[0]);
+  flow.fiveTuple.destinationAddress = '192.168.1.224';
+  flow.fiveTuple.destinationPort = 41053;
+  const business = buildH323Business(result.signalling.h323.events, [flow]);
+  assert.equal(business.mediaSessions[0].acknowledgement, 'closed');
+  assert.equal(business.mediaSessions[0].flowKeys[0], fiveTupleKey(flow.fiveTuple));
+  assert.equal(business.bindings.length, 1);
+  assert.equal(business.bindings[0].status, 'automatic');
+  assert.equal(business.bindings[0].declaredPayloadType, 8);
+  assert.equal(business.bindings[0].actualPayloadType, 8);
+  assert.ok(business.bindings[0].evidenceRefs.some((id) => id.startsWith('rtp:')));
+});
+
+test('H323 actual PT mismatch preserves both values and requires confirmation', async () => {
   const result = await analyze('h323-slow-start.pcap');
   const flow = structuredClone(result.media.rtpFlows[0]);
   flow.fiveTuple.destinationAddress = '192.168.1.224';
   flow.fiveTuple.destinationPort = 41053;
   flow.payloadTypes = [111];
+  flow.tracks = flow.tracks?.map((track) => ({ ...track, payloadType: 111 }));
   const business = buildH323Business(result.signalling.h323.events, [flow]);
   assert.equal(business.mediaSessions[0].flowKeys[0], fiveTupleKey(flow.fiveTuple));
   assert.equal(business.bindings.length, 1);
-  assert.equal(business.bindings[0].declaredPayloadType, undefined);
+  assert.equal(business.bindings[0].status, 'needs-review');
+  assert.equal(business.bindings[0].reviewReason, 'pt-mismatch');
+  assert.equal(business.bindings[0].declaredPayloadType, 8);
+  assert.equal(business.bindings[0].actualPayloadType, 111);
   assert.deepEqual(business.bindings[0].actualPayloadTypes, [111]);
+});
+
+test('accepted Fast Start uses its H225 media address without inventing H245 events', async () => {
+  const result = await analyze('h323-fast-start.pcap');
+  const flow = structuredClone(result.media.rtpFlows[0]);
+  flow.fiveTuple.destinationAddress = '192.168.1.224';
+  flow.fiveTuple.destinationPort = 41053;
+  const events = structuredClone(result.signalling.h323.events);
+  for (const event of events) {
+    for (const detail of (event.correlationHints.fastStart ?? []) as any[]) {
+      const h2250 = detail.openLogicalChannel.forwardLogicalChannelParameters.multiplexParameters[1];
+      h2250.mediaChannel = ['unicastAddress', ['iPAddress', { network: { $octets: 'c0a801e0' }, tsapIdentifier: 41053 }]];
+    }
+  }
+  const business = buildH323Business(events, [flow]);
+  assert.equal(business.mediaSessions[0].mediaChannel, '192.168.1.224:41053');
+  assert.equal(business.bindings[0].status, 'automatic');
+  assert.equal(business.bindings[0].actualPayloadType, 8);
+  assert.ok(business.bindings[0].evidenceRefs.every((id) => id.startsWith('rtp:') || events.some((event) => event.id === id && event.layer === 'h225')));
 });
 
 test('manual bindings become stale instead of moving to another flow or input snapshot', () => {

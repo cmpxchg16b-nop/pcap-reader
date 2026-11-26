@@ -1,0 +1,188 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { DefaultVoIPAnalyzer } from '../src/analyzers/DefaultVoIPAnalyzer';
+import { buildSipMediaBindings } from '../src/analyzers/sip-media';
+import { FileDataSource, fiveTupleKey } from '../src/analyzers/types';
+import type { RtpFlow, SignallingMessage, SipCall } from '../src/analyzers/types';
+import { defaultTrackForFlow, trackFromBinding } from '../src/media/mapping';
+import { extractMediaSamples } from '../src/media/extract';
+import { baseTime, client, pcap, server, sip, udpFrame } from './fixture-builder';
+import { audioFlow, audioSsrc, h264PcmaPackets, telephoneEventPackets, videoFlow, videoSsrc } from './media-fixture-builder';
+
+const hex = (value: number) => `0x${value.toString(16).toUpperCase().padStart(8, '0')}`;
+
+function makeFlow(kind: 'audio' | 'video' = 'video', tracks?: RtpFlow['tracks']): RtpFlow {
+  const tuple = kind === 'video' ? videoFlow : audioFlow;
+  const ssrc = hex(kind === 'video' ? videoSsrc : audioSsrc);
+  const payloadType = kind === 'video' ? 111 : 8;
+  return {
+    id: fiveTupleKey({ protocol: 'UDP', ...tuple }),
+    fiveTuple: { protocol: 'UDP', ...tuple },
+    packetCount: 2,
+    totalBytes: 24,
+    payloadTypes: tracks?.map((track) => track.payloadType) ?? [payloadType],
+    ssrcs: tracks?.map((track) => track.ssrc) ?? [ssrc],
+    csrcs: [],
+    tracks: tracks ?? [{ ssrc, payloadType, packetCount: 2, totalBytes: 24 }],
+  };
+}
+
+function message(id: string, request: boolean, body: string, fromServer = false): SignallingMessage {
+  return {
+    id,
+    sequence: request ? 1 : 2,
+    time: '00:00:00',
+    timestamp: new Date(baseTime).toISOString(),
+    method: request ? 'INVITE' : '200 OK',
+    kind: request ? 'request' : 'success',
+    sourceId: 'source',
+    transport: {
+      protocol: 'UDP',
+      sourceAddress: fromServer ? server : client,
+      sourcePort: 5060,
+      destinationAddress: fromServer ? client : server,
+      destinationPort: 5060,
+    },
+    headers: { 'Call-ID': 'call-one', CSeq: '1 INVITE', 'Content-Type': 'application/sdp' },
+    body,
+  };
+}
+
+function sdp(kind: 'audio' | 'video', port: number, address: string, mappings: string, direction = 'sendrecv'): string {
+  return `v=0\r\no=- 1 1 IN IP4 ${address}\r\ns=test\r\nc=IN IP4 ${address}\r\nm=${kind} ${port} RTP/AVP ${mappings}\r\na=${direction}\r\n`;
+}
+
+function makeCall(offer: string, answer: string, callId = 'call-one'): SipCall {
+  const first = message('offer', true, offer);
+  const second = message('answer', false, answer, true);
+  first.headers['Call-ID'] = callId;
+  second.headers['Call-ID'] = callId;
+  return { id: `sip-call-${callId}`, callId, from: 'a', to: 'b', startedAt: first.timestamp!, transport: 'UDP', messages: [first, second] };
+}
+
+function h264Negotiation(direction = 'sendrecv'): SipCall {
+  return makeCall(
+    sdp('video', videoFlow.sourcePort, client, `111\r\na=rtpmap:111 H264/90000\r\na=fmtp:111 packetization-mode=1`, direction),
+    sdp('video', videoFlow.destinationPort, server, `111\r\na=rtpmap:111 H264/90000\r\na=fmtp:111 packetization-mode=1`, direction),
+  );
+}
+
+test('SIP H264 PT 111 binds the only matching SSRC without a manual codec choice', () => {
+  const flow = makeFlow();
+  const bindings = buildSipMediaBindings([h264Negotiation()], [flow]);
+  assert.equal(bindings.length, 1);
+  assert.equal(bindings[0].status, 'automatic');
+  assert.equal(bindings[0].protocol, 'sip');
+  assert.equal(bindings[0].declaredPayloadType, 111);
+  assert.equal(bindings[0].actualPayloadType, 111);
+  assert.equal(defaultTrackForFlow(flow, hex(videoSsrc), bindings)?.codec, 'H264');
+  assert.ok(bindings[0].evidenceRefs.includes('answer'));
+  assert.ok(bindings[0].evidenceRefs.some((id) => id.startsWith('rtp:') || flow.tracks?.[0].firstPacket === undefined));
+});
+
+test('SIP PCMA and telephone-event share an SSRC but remain separate automatic mappings', () => {
+  const flow = makeFlow('audio', [
+    { ssrc: hex(audioSsrc), payloadType: 8, packetCount: 20, totalBytes: 3440 },
+    { ssrc: hex(audioSsrc), payloadType: 101, packetCount: 3, totalBytes: 48 },
+  ]);
+  flow.payloadTypes = [8, 101];
+  const offer = sdp('audio', audioFlow.sourcePort, client, '8 101\r\na=rtpmap:8 PCMA/8000\r\na=rtpmap:101 telephone-event/8000');
+  const answer = sdp('audio', audioFlow.destinationPort, server, '8 101\r\na=rtpmap:8 PCMA/8000\r\na=rtpmap:101 telephone-event/8000');
+  const bindings = buildSipMediaBindings([makeCall(offer, answer)], [flow]);
+  assert.deepEqual(bindings.map((binding) => binding.mediaKind).sort(), ['audio', 'telephone-event']);
+  assert.ok(bindings.every((binding) => binding.status === 'automatic'));
+  assert.equal(defaultTrackForFlow(flow, hex(audioSsrc), bindings)?.codec, 'PCMA');
+  assert.equal(trackFromBinding(bindings.find((binding) => binding.mediaKind === 'telephone-event')!), null);
+});
+
+test('sendonly and recvonly are interpreted relative to each SDP endpoint', () => {
+  const flow = makeFlow();
+  const offer = sdp('video', videoFlow.sourcePort, client, '111\r\na=rtpmap:111 H264/90000', 'sendonly');
+  const answer = sdp('video', videoFlow.destinationPort, server, '111\r\na=rtpmap:111 H264/90000', 'recvonly');
+  assert.equal(buildSipMediaBindings([makeCall(offer, answer)], [flow])[0].status, 'automatic');
+  const rejected = sdp('video', 0, server, '111\r\na=rtpmap:111 H264/90000');
+  assert.deepEqual(buildSipMediaBindings([makeCall(offer, rejected)], [flow]), []);
+  const inactive = sdp('video', videoFlow.destinationPort, server, '111\r\na=rtpmap:111 H264/90000', 'inactive');
+  assert.deepEqual(buildSipMediaBindings([makeCall(offer, inactive)], [flow]), []);
+});
+
+test('PT mismatch, multiple SSRCs and cross-call ambiguity stay non-playable review candidates', () => {
+  const mismatchFlow = makeFlow();
+  const mismatch = buildSipMediaBindings([makeCall(
+    sdp('video', videoFlow.sourcePort, client, '96\r\na=rtpmap:96 H264/90000'),
+    sdp('video', videoFlow.destinationPort, server, '96\r\na=rtpmap:96 H264/90000'),
+  )], [mismatchFlow]);
+  assert.equal(mismatch[0].status, 'needs-review');
+  assert.equal(mismatch[0].reviewReason, 'pt-mismatch');
+  assert.equal(mismatch[0].declaredPayloadType, 96);
+  assert.equal(mismatch[0].actualPayloadType, 111);
+  assert.equal(trackFromBinding(mismatch[0]), null);
+
+  const multiSsrc = makeFlow('video', [
+    { ssrc: '0x00000001', payloadType: 111, packetCount: 2, totalBytes: 24 },
+    { ssrc: '0x00000002', payloadType: 111, packetCount: 2, totalBytes: 24 },
+  ]);
+  const ambiguous = buildSipMediaBindings([h264Negotiation()], [multiSsrc]);
+  assert.equal(ambiguous.length, 2);
+  assert.ok(ambiguous.every((binding) => binding.reviewReason === 'multiple-ssrc-candidates'));
+
+  const first = h264Negotiation();
+  const second = h264Negotiation();
+  second.callId = 'call-two';
+  second.id = 'sip-call-call-two';
+  second.messages.forEach((item) => { item.headers['Call-ID'] = 'call-two'; item.id = `two-${item.id}`; });
+  const crossCall = buildSipMediaBindings([first, second], [mismatchFlow]);
+  assert.ok(crossCall.every((binding) => binding.status === 'needs-review' && binding.reviewReason === 'multiple-track-candidates'));
+  assert.ok(crossCall.every((binding) => trackFromBinding(binding) === null));
+});
+
+test('unknown dynamic PT never falls back to H264', () => {
+  const flow = makeFlow();
+  assert.equal(defaultTrackForFlow(flow, hex(videoSsrc), []), null);
+  assert.deepEqual(buildSipMediaBindings([], [flow]), []);
+});
+
+test('real SIP H264 and PCMA packets are automatically playable through the extraction path', async () => {
+  const offer = `v=0\r\no=- 1 1 IN IP4 ${client}\r\ns=test\r\nc=IN IP4 ${client}\r\nm=video ${videoFlow.sourcePort} RTP/AVP 111\r\na=rtpmap:111 H264/90000\r\nm=audio ${audioFlow.sourcePort} RTP/AVP 8\r\na=rtpmap:8 PCMA/8000\r\n`;
+  const answer = `v=0\r\no=- 1 1 IN IP4 ${server}\r\ns=test\r\nc=IN IP4 ${server}\r\nm=video ${videoFlow.destinationPort} RTP/AVP 111\r\na=rtpmap:111 H264/90000\r\nm=audio ${audioFlow.destinationPort} RTP/AVP 8\r\na=rtpmap:8 PCMA/8000\r\n`;
+  const headers: Array<[string, string]> = [['Call-ID', 'real-h264'], ['CSeq', '1 INVITE'], ['Content-Type', 'application/sdp']];
+  const signalling = [
+    udpFrame({ timestamp: baseTime - 100, sourceAddress: client, sourcePort: 5060, destinationAddress: server, destinationPort: 5060, payload: sip('INVITE sip:b SIP/2.0', headers, offer) }),
+    udpFrame({ timestamp: baseTime - 50, sourceAddress: server, sourcePort: 5060, destinationAddress: client, destinationPort: 5060, payload: sip('SIP/2.0 200 OK', headers, answer) }),
+  ];
+  const bytes = pcap([...signalling, ...h264PcmaPackets()]);
+  const source = new FileDataSource('sip-media', 'sip-media.pcap', bytes.length, new Date(0).toISOString(), new Date(0).toISOString(), new File([new Uint8Array(bytes)], 'sip-media.pcap'));
+  const result = await new DefaultVoIPAnalyzer().analyze([source]);
+  assert.equal(result.media.bindings.length, 2);
+  assert.ok(result.media.bindings.every((binding) => binding.status === 'automatic'));
+  const tracks = result.media.bindings.map(trackFromBinding);
+  assert.ok(tracks.every(Boolean));
+  const extracted = await extractMediaSamples([source], { tracks: tracks.filter((track) => track !== null), telephoneEvents: [], sourceIds: [source.id] });
+  assert.deepEqual(extracted.tracks.map((track) => track.selection.codec).sort(), ['H264', 'PCMA']);
+  assert.equal(extracted.tracks.find((track) => track.selection.codec === 'H264')?.samples.length, 10);
+});
+
+test('real same-SSRC DTMF signalling automatically excludes events from main audio', async () => {
+  const offer = sdp('audio', audioFlow.sourcePort, client, '8 101\r\na=rtpmap:8 PCMA/8000\r\na=rtpmap:101 telephone-event/8000');
+  const answer = sdp('audio', audioFlow.destinationPort, server, '8 101\r\na=rtpmap:8 PCMA/8000\r\na=rtpmap:101 telephone-event/8000');
+  const headers: Array<[string, string]> = [['Call-ID', 'real-dtmf'], ['CSeq', '1 INVITE'], ['Content-Type', 'application/sdp']];
+  const signalling = [
+    udpFrame({ timestamp: baseTime - 100, sourceAddress: client, sourcePort: 5060, destinationAddress: server, destinationPort: 5060, payload: sip('INVITE sip:b SIP/2.0', headers, offer) }),
+    udpFrame({ timestamp: baseTime - 50, sourceAddress: server, sourcePort: 5060, destinationAddress: client, destinationPort: 5060, payload: sip('SIP/2.0 200 OK', headers, answer) }),
+  ];
+  const bytes = pcap([...signalling, ...telephoneEventPackets()]);
+  const source = new FileDataSource('sip-dtmf', 'sip-dtmf.pcap', bytes.length, new Date(0).toISOString(), new Date(0).toISOString(), new File([new Uint8Array(bytes)], 'sip-dtmf.pcap'));
+  const result = await new DefaultVoIPAnalyzer().analyze([source]);
+  const main = result.media.bindings.find((binding) => binding.mediaKind === 'audio');
+  const event = result.media.bindings.find((binding) => binding.mediaKind === 'telephone-event');
+  assert.equal(main?.status, 'automatic');
+  assert.equal(event?.status, 'automatic');
+  const extracted = await extractMediaSamples([source], {
+    tracks: [trackFromBinding(main!)!],
+    telephoneEvents: [{ flowKey: event!.flowKey, ssrc: event!.ssrc, payloadType: event!.actualPayloadType! }],
+    sourceIds: [source.id],
+  });
+  assert.equal(extracted.tracks[0].samples.length, 30);
+  assert.equal(extracted.tracks[0].missingPacketCount, 0);
+  assert.equal(extracted.telephoneEvents.length, 3);
+});

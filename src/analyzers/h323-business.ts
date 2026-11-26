@@ -5,6 +5,7 @@ import type {
   RtpFlow,
 } from './types';
 import { fiveTupleKey } from './types';
+import { normalizeMediaCodec } from '../media/mapping';
 
 export type BusinessConfidence = 'observed' | 'inferred' | 'partial' | 'unknown';
 export type RegistrationStatus = 'discovered' | 'registering' | 'registered' | 'rejected' | 'unregistered' | 'partial' | 'unknown';
@@ -441,6 +442,24 @@ function eventMessageBody(event: H323SignallingEvent): Record<string, JsonValue>
   return object(inner?.[1]);
 }
 
+function transportAddress(value: JsonValue | undefined): string | undefined {
+  const direct = text(value);
+  if (direct) return direct;
+  const unicast = selectedChoice(value);
+  const ip = selectedChoice(unicast?.[1]);
+  const body = object(ip?.[1]);
+  const octets = text(object(body?.network)?.$octets);
+  const port = number(body?.tsapIdentifier);
+  if (!octets || port === undefined || !/^[0-9a-f]+$/i.test(octets) || octets.length % 2 !== 0) return undefined;
+  const bytes = octets.match(/.{2}/g)?.map((pair) => Number.parseInt(pair, 16)) ?? [];
+  if (bytes.length === 4) return `${bytes.join('.')}:${port}`;
+  if (bytes.length === 16) {
+    const words = Array.from({ length: 8 }, (_, index) => ((bytes[index * 2] << 8) | bytes[index * 2 + 1]).toString(16));
+    return `[${words.join(':')}]:${port}`;
+  }
+  return undefined;
+}
+
 function associateH245ToCall(event: H323SignallingEvent, calls: H323Call[]): H323Call | undefined {
   const parent = text(event.correlationHints.parentEventId);
   // Tunnelled messages carry the exact parent H.225 event. Independent channels receive
@@ -466,12 +485,15 @@ function buildMediaSessions(events: H323SignallingEvent[], calls: H323Call[], fl
       const selected = dataType(parameters?.dataType);
       const session = sessions.get(id) ?? {
         id, callId: call?.id, logicalChannelNumber: channelNumber, mediaKind: selected.kind, codec: selected.codec,
-        declaredPayloadType: number(h2250?.dynamicRTPPayloadType), mediaChannel: text(h2250?.mediaChannel), mediaControlChannel: text(h2250?.mediaControlChannel),
+        declaredPayloadType: number(h2250?.dynamicRTPPayloadType), mediaChannel: transportAddress(h2250?.mediaChannel), mediaControlChannel: transportAddress(h2250?.mediaControlChannel),
         direction: { sourceAddress: event.transport.sourceAddress, destinationAddress: event.transport.destinationAddress },
         acknowledgement: 'pending', flowKeys: [], confidence: call ? 'observed' : 'partial', evidenceRefs: [],
       } satisfies H323MediaSession;
       pushEvidence(session.evidenceRefs, event.id);
       if (event.messageType !== 'SETUP') {
+        session.mediaChannel = transportAddress(h2250?.mediaChannel) ?? session.mediaChannel;
+        session.mediaControlChannel = transportAddress(h2250?.mediaControlChannel) ?? session.mediaControlChannel;
+        session.declaredPayloadType = number(h2250?.dynamicRTPPayloadType) ?? session.declaredPayloadType;
         session.acknowledgement = 'acknowledged';
         session.acknowledgementEvidenceRef = event.id;
       }
@@ -498,8 +520,8 @@ function buildMediaSessions(events: H323SignallingEvent[], calls: H323Call[], fl
         mediaKind: selected.kind,
         codec: text(hints.codec) ?? selected.codec,
         declaredPayloadType: number(hints.dynamicRTPPayloadType) ?? number(h2250?.dynamicRTPPayloadType),
-        mediaChannel: text(hints.mediaChannel) ?? text(h2250?.mediaChannel),
-        mediaControlChannel: text(hints.mediaControlChannel) ?? text(h2250?.mediaControlChannel),
+        mediaChannel: text(hints.mediaChannel) ?? transportAddress(h2250?.mediaChannel),
+        mediaControlChannel: text(hints.mediaControlChannel) ?? transportAddress(h2250?.mediaControlChannel),
         direction: { sourceAddress: event.transport.sourceAddress, destinationAddress: event.transport.destinationAddress },
         acknowledgement: 'pending',
         flowKeys: [],
@@ -519,8 +541,8 @@ function buildMediaSessions(events: H323SignallingEvent[], calls: H323Call[], fl
       session.acknowledgement = 'acknowledged';
       session.acknowledgementEvidenceRef = event.id;
       session.reverseLogicalChannelNumber = number(hints.reverseLogicalChannelNumber);
-      session.mediaChannel = text(hints.mediaChannel) ?? text(ack?.mediaChannel) ?? session.mediaChannel;
-      session.mediaControlChannel = text(hints.mediaControlChannel) ?? text(ack?.mediaControlChannel) ?? session.mediaControlChannel;
+      session.mediaChannel = text(hints.mediaChannel) ?? transportAddress(ack?.mediaChannel) ?? session.mediaChannel;
+      session.mediaControlChannel = text(hints.mediaControlChannel) ?? transportAddress(ack?.mediaControlChannel) ?? session.mediaControlChannel;
       session.declaredPayloadType = number(hints.dynamicRTPPayloadType) ?? number(ack?.dynamicRTPPayloadType) ?? session.declaredPayloadType;
     } else if (event.messageType === 'response.openLogicalChannelReject') {
       session.acknowledgement = 'rejected';
@@ -532,55 +554,87 @@ function buildMediaSessions(events: H323SignallingEvent[], calls: H323Call[], fl
   }
   const result = Array.from(sessions.values());
   for (const session of result) {
+    if (session.declaredPayloadType === undefined) {
+      const codec = normalizeMediaCodec(session.codec);
+      if (codec === 'PCMA') session.declaredPayloadType = 8;
+      else if (codec === 'PCMU') session.declaredPayloadType = 0;
+    }
     const wasAcknowledged = session.acknowledgement === 'acknowledged'
       || (session.acknowledgement === 'closed' && session.acknowledgementEvidenceRef !== undefined);
     if (!wasAcknowledged || !session.mediaChannel) {
       if (session.mediaKind !== 'unknown') issues.push({ code: 'media-association-incomplete', message: 'The logical channel lacks an acknowledged RTP media address.', evidenceRefs: session.evidenceRefs });
-      continue;
     }
-    const destination = session.mediaChannel;
-    const matches = flows.filter((flow) => `${flow.fiveTuple.destinationAddress}:${flow.fiveTuple.destinationPort}` === destination);
-    for (const flow of matches) {
-      if (session.declaredPayloadType !== undefined && !flow.payloadTypes.includes(session.declaredPayloadType)) continue;
-      session.flowKeys.push(fiveTupleKey(flow.fiveTuple));
+    if (session.mediaChannel) {
+      const destination = session.mediaChannel;
+      const matches = flows.filter((flow) => `${flow.fiveTuple.destinationAddress}:${flow.fiveTuple.destinationPort}` === destination);
+      for (const flow of matches) session.flowKeys.push(fiveTupleKey(flow.fiveTuple));
+      session.flowKeys = unique(session.flowKeys);
     }
-    session.flowKeys = unique(session.flowKeys);
-    if (session.flowKeys.length === 0) {
+    if (session.mediaChannel && session.flowKeys.length === 0) {
       session.confidence = 'partial';
-      issues.push({ code: 'media-association-incomplete', message: 'No RTP flow matches the acknowledged media address and declared payload type.', evidenceRefs: session.evidenceRefs });
-    } else session.confidence = session.callId ? 'inferred' : 'partial';
+      issues.push({ code: 'media-association-incomplete', message: 'No RTP flow matches the observed media address.', evidenceRefs: session.evidenceRefs });
+    } else session.confidence = wasAcknowledged && session.callId ? 'inferred' : 'partial';
   }
   return result.sort((a, b) => a.id.localeCompare(b.id));
+}
+
+function rtpObservations(flow: RtpFlow) {
+  if (flow.tracks) return flow.tracks;
+  return flow.ssrcs.flatMap((ssrc) => flow.payloadTypes.map((payloadType) => ({
+    ssrc, payloadType, packetCount: flow.packetCount, totalBytes: flow.totalBytes,
+    firstPacket: flow.firstPacket, lastPacket: flow.lastPacket,
+  })));
 }
 
 function mediaBindings(sessions: H323MediaSession[], flows: RtpFlow[]): MediaBinding[] {
   const bindings: MediaBinding[] = [];
   for (const session of sessions) {
-    for (const flowKey of session.flowKeys) {
-      const flow = flows.find((item) => fiveTupleKey(item.fiveTuple) === flowKey);
-      if (!flow) continue;
-      for (const ssrc of flow.ssrcs) {
-        const actualPayloadTypes = flow.payloadTypes;
-        bindings.push({
-          id: stableId('media-binding', `${session.id}:${flowKey}:${ssrc}`),
-          source: 'automatic',
-          status: 'automatic',
-          callId: session.callId,
-          mediaSessionId: session.id,
-          flowKey,
-          ssrc,
-          mediaKind: session.mediaKind === 'audio' || session.mediaKind === 'video' ? session.mediaKind : 'unknown',
-          codec: session.codec,
-          declaredPayloadType: session.declaredPayloadType,
-          actualPayloadType: session.declaredPayloadType !== undefined && actualPayloadTypes.includes(session.declaredPayloadType)
-            ? session.declaredPayloadType : actualPayloadTypes.length === 1 && session.declaredPayloadType === undefined ? actualPayloadTypes[0] : undefined,
-          actualPayloadTypes,
-          evidenceRefs: session.evidenceRefs,
-        });
-      }
+    const matchedFlows = session.flowKeys.map((flowKey) => flows.find((flow) => fiveTupleKey(flow.fiveTuple) === flowKey))
+      .filter((flow): flow is RtpFlow => Boolean(flow));
+    let candidates = matchedFlows.flatMap((flow) => rtpObservations(flow).map((observation) => ({ flow, observation })));
+    const hasExact = session.declaredPayloadType !== undefined
+      && candidates.some((candidate) => candidate.observation.payloadType === session.declaredPayloadType);
+    if (hasExact) candidates = candidates.filter((candidate) => candidate.observation.payloadType === session.declaredPayloadType);
+    const wasAcknowledged = session.acknowledgement === 'acknowledged'
+      || (session.acknowledgement === 'closed' && session.acknowledgementEvidenceRef !== undefined);
+    const normalized = normalizeMediaCodec(session.codec);
+    const distinctPayloadTypes = new Set(candidates.map((candidate) => candidate.observation.payloadType));
+
+    for (const { flow, observation } of candidates) {
+      const flowKey = fiveTupleKey(flow.fiveTuple);
+      let status: MediaBinding['status'] = 'automatic';
+      let reviewReason: MediaBinding['reviewReason'];
+      if (session.acknowledgement === 'rejected') { status = 'needs-review'; reviewReason = 'inactive-or-rejected'; }
+      else if (!wasAcknowledged) { status = 'needs-review'; reviewReason = 'missing-acknowledgement'; }
+      else if (!session.mediaChannel) { status = 'needs-review'; reviewReason = 'missing-media-address'; }
+      else if (!normalized || !['audio', 'video'].includes(session.mediaKind)) { status = 'needs-review'; reviewReason = 'unsupported-codec'; }
+      else if (matchedFlows.length > 1) { status = 'needs-review'; reviewReason = 'multiple-flow-candidates'; }
+      else if (!hasExact && session.declaredPayloadType !== undefined) { status = 'needs-review'; reviewReason = 'pt-mismatch'; }
+      else if (distinctPayloadTypes.size > 1) { status = 'needs-review'; reviewReason = 'multiple-track-candidates'; }
+      else if (candidates.filter((candidate) => candidate.flow.id === flow.id).length > 1) { status = 'needs-review'; reviewReason = 'multiple-ssrc-candidates'; }
+      const telephoneEvent = normalized === 'telephone-event';
+      const mediaKind = telephoneEvent ? 'telephone-event' : session.mediaKind === 'audio' || session.mediaKind === 'video' ? session.mediaKind : 'unknown';
+      const packet = observation.firstPacket;
+      bindings.push({
+        id: stableId('media-binding', ['h323', session.id, flowKey, observation.ssrc, session.declaredPayloadType ?? '', observation.payloadType].join(':')),
+        source: 'automatic',
+        status,
+        protocol: 'h323',
+        reviewReason,
+        callId: session.callId,
+        mediaSessionId: session.id,
+        flowKey,
+        ssrc: observation.ssrc,
+        mediaKind,
+        codec: session.codec,
+        declaredPayloadType: session.declaredPayloadType,
+        actualPayloadType: observation.payloadType,
+        actualPayloadTypes: flow.payloadTypes,
+        evidenceRefs: Array.from(new Set([...session.evidenceRefs, ...(packet ? [`rtp:${packet.sourceId}:${packet.packetIndex}`] : [])])).sort(),
+      });
     }
   }
-  return bindings;
+  return bindings.sort((left, right) => left.id.localeCompare(right.id));
 }
 
 /** Pure deterministic projection of protocol observations; it never reads UI rows or rewrites events. */
@@ -703,11 +757,13 @@ export function buildH323Business(eventsInput: H323SignallingEvent[], flows: Rtp
   return result;
 }
 
-export function restoreManualBindings(bindings: MediaBinding[], flows: RtpFlow[], inputSnapshot: string): MediaBinding[] {
+export function restoreManualBindings(bindings: MediaBinding[], flows: RtpFlow[], inputSnapshot: string, observedBindings: MediaBinding[] = []): MediaBinding[] {
   const flowKeys = new Set(flows.map((flow) => fiveTupleKey(flow.fiveTuple)));
   return bindings.map((binding) => {
     if (binding.source !== 'manual') return binding;
-    const valid = binding.inputSnapshot === inputSnapshot && flowKeys.has(binding.flowKey);
-    return { ...binding, status: valid ? 'manual' : 'stale' };
+    const callContextValid = !binding.callId || observedBindings.some((observed) => observed.flowKey === binding.flowKey
+      && observed.ssrc === binding.ssrc && observed.callId === binding.callId && observed.status !== 'unknown' && observed.status !== 'stale');
+    const valid = binding.inputSnapshot === inputSnapshot && flowKeys.has(binding.flowKey) && callContextValid;
+    return { ...binding, status: valid ? 'manual' : 'stale', reviewReason: valid ? undefined : 'stale-input' };
   });
 }

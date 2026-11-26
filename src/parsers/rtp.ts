@@ -194,6 +194,14 @@ export function extractRtpPacketAnalysis(datagrams: UdpDatagram[], diagnostics: 
     const ssrcs = new Set<number>();
     const csrcs = new Set<number>();
     const sourceIds: string[] = [];
+    const tracks = new Map<string, {
+      ssrc: number;
+      payloadType: number;
+      packetCount: number;
+      totalBytes: number;
+      first: RtpCandidate;
+      last: RtpCandidate;
+    }>();
     let totalBytes = 0;
     for (const candidate of flow.candidates) {
       payloadTypes.add(candidate.header.payloadType);
@@ -201,6 +209,22 @@ export function extractRtpPacketAnalysis(datagrams: UdpDatagram[], diagnostics: 
       for (const csrc of candidate.header.csrcs) csrcs.add(csrc);
       if (!sourceIds.includes(candidate.datagram.sourceId)) sourceIds.push(candidate.datagram.sourceId);
       totalBytes += candidate.datagram.payload.length;
+      const trackKey = `${candidate.header.ssrc}:${candidate.header.payloadType}`;
+      const track = tracks.get(trackKey);
+      if (track) {
+        track.packetCount += 1;
+        track.totalBytes += candidate.datagram.payload.length;
+        track.last = candidate;
+      } else {
+        tracks.set(trackKey, {
+          ssrc: candidate.header.ssrc,
+          payloadType: candidate.header.payloadType,
+          packetCount: 1,
+          totalBytes: candidate.datagram.payload.length,
+          first: candidate,
+          last: candidate,
+        });
+      }
     }
     return {
       id: key,
@@ -210,6 +234,16 @@ export function extractRtpPacketAnalysis(datagrams: UdpDatagram[], diagnostics: 
       payloadTypes: Array.from(payloadTypes).sort((left, right) => left - right),
       ssrcs: Array.from(ssrcs).sort((left, right) => left - right).map(sourceIdentifier),
       csrcs: Array.from(csrcs).sort((left, right) => left - right).map(sourceIdentifier),
+      tracks: Array.from(tracks.values())
+        .sort((left, right) => left.ssrc - right.ssrc || left.payloadType - right.payloadType)
+        .map((track) => ({
+          ssrc: sourceIdentifier(track.ssrc),
+          payloadType: track.payloadType,
+          packetCount: track.packetCount,
+          totalBytes: track.totalBytes,
+          firstPacket: packetReference(track.first),
+          lastPacket: packetReference(track.last),
+        })),
       sourceIds,
       firstPacket: packetReference(flow.candidates[0]),
       lastPacket: packetReference(flow.candidates[flow.candidates.length - 1]),

@@ -39,6 +39,8 @@ function summarize(extraction: MediaExtractionResult): MediaTaskSummary {
       missingPacketCount: track.missingPacketCount,
       telephoneEventSequenceCount: track.telephoneEventSequenceCount,
       payloadByteCount: track.payloadByteCount,
+      status: track.status ?? 'complete',
+      segments: track.segments ?? [],
     })),
     diagnostics: extraction.diagnostics,
     telephoneEventCount: extraction.telephoneEvents.length,
