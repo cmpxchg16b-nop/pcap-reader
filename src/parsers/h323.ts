@@ -113,6 +113,37 @@ function channelMatches(stream: ReassembledTcpStream, channels: Set<string>): bo
 
 function h245Correlation(value: PerValue): Record<string, JsonValue> {
   const hints: Record<string, JsonValue> = {};
+  const outer = choice(value);
+  const inner = choice(outer?.[1]);
+  const body = object(inner?.[1]);
+  if (body) {
+    for (const key of ['forwardLogicalChannelNumber', 'reverseLogicalChannelNumber'] as const) {
+      if (typeof body[key] === 'number') hints[key] = body[key];
+    }
+    const forward = object(body.forwardLogicalChannelParameters);
+    const reverse = object(body.reverseLogicalChannelParameters);
+    const data = choice(forward?.dataType ?? reverse?.dataType);
+    if (data?.[0]) {
+      hints.mediaKind = data[0] === 'audioData' ? 'audio' : data[0] === 'videoData' ? 'video' : data[0] === 'data' ? 'data' : 'unknown';
+      const codec = choice(data[1]);
+      hints.codec = codec?.[0] ?? data[0];
+    }
+    const multiplex = choice(forward?.multiplexParameters ?? reverse?.multiplexParameters);
+    const channel = multiplex?.[0] === 'h2250LogicalChannelParameters' ? object(multiplex[1]) : undefined;
+    const forwardAck = choice(body.forwardMultiplexAckParameters);
+    const ack = forwardAck?.[0] === 'h2250LogicalChannelAckParameters' ? object(forwardAck[1]) : undefined;
+    for (const parameters of [channel, ack]) {
+      if (!parameters) continue;
+      if (typeof parameters.sessionID === 'number') hints.sessionId = parameters.sessionID;
+      if (typeof parameters.dynamicRTPPayloadType === 'number') hints.dynamicRTPPayloadType = parameters.dynamicRTPPayloadType;
+      for (const key of ['mediaChannel', 'mediaControlChannel'] as const) {
+        const address = h323TransportAddress(parameters[key]);
+        if (address) hints[key] = address;
+      }
+    }
+    const rejectReason = choiceName(body.reason);
+    if (rejectReason) hints.reason = rejectReason;
+  }
   const logicalChannels = new Set<number>();
   const mediaChannels = new Set<string>();
   const visited = new Set<PerValue>();
@@ -162,9 +193,11 @@ function makeH245Event(
   id: string,
   evidence: EvidenceRef,
   nestedIndex = 0,
+  parentEventId?: string,
 ): H323SignallingEvent {
   const decoded = h245MessageType(value);
   const hints = h245Correlation(value);
+  if (parentEventId) hints.parentEventId = parentEventId;
   const channel = hints.logicalChannelNumbers as number[] | undefined;
   return {
     id,
@@ -358,7 +391,7 @@ export function extractH323Events(
     };
     try {
       const value = decodePerMessage('MULTIMEDIA-SYSTEM-CONTROL', 'MultimediaSystemControlMessage', item.bytes);
-      push(makeH245Event(item.frame, value, `${item.parentId}:h245Control:${item.index}`, evidence, item.index));
+      push(makeH245Event(item.frame, value, `${item.parentId}:h245Control:${item.index}`, evidence, item.index, item.parentId));
     } catch (error) {
       diagnostics.warning(item.frame.sourceId, 'h323.h245.tunnelInvalid', error instanceof Error ? error.message : 'Invalid tunnelled H.245 PDU.', item.frame.packetIndex, item.frame.byteOffset);
     }
@@ -366,6 +399,9 @@ export function extractH323Events(
 
   for (const stream of streams) {
     if (!channelMatches(stream, h245Channels)) continue;
+    const addresses = [`${stream.fiveTuple.sourceAddress}:${stream.fiveTuple.sourcePort}`, `${stream.fiveTuple.destinationAddress}:${stream.fiveTuple.destinationPort}`];
+    const parents = Array.from(new Set(events.filter((event) => event.layer === 'h225' && addresses.includes(String(event.correlationHints.h245Address))).map((event) => event.id)));
+    const parentEventId = parents.length === 1 ? parents[0] : undefined;
     for (const frame of extractTpktFrames(stream, diagnostics, 'h323.h245')) {
       const evidence: EvidenceRef = {
         packetReferences: frame.packetReferences,
@@ -376,7 +412,7 @@ export function extractH323Events(
       };
       try {
         const value = decodePerMessage('MULTIMEDIA-SYSTEM-CONTROL', 'MultimediaSystemControlMessage', frame.payload);
-        push(makeH245Event(frame, value, `h323:h245:${frame.sourceId}:${frame.packetIndex}:${frame.streamOffset}`, evidence));
+        push(makeH245Event(frame, value, `h323:h245:${frame.sourceId}:${frame.packetIndex}:${frame.streamOffset}`, evidence, 0, parentEventId));
       } catch (error) {
         diagnostics.warning(frame.sourceId, 'h323.h245.invalid', error instanceof Error ? error.message : 'Invalid H.245 PER message.', frame.packetIndex, frame.byteOffset);
       }

@@ -22,7 +22,8 @@
     "selectFiles": "选择文件",
     "demo": "演示",
     "later": "后续",
-    "closeNotice": "关闭提示"
+    "closeNotice": "关闭提示",
+    "cancel": "取消"
   },
   "counts": {
     "sources": "{{count}} 个数据源",
@@ -211,7 +212,44 @@
   },
   "h323": {
     "title": "H.323 分层统计",
-    "description": "按 RAS、H.225／Q.931、H.245 和 RTP／RTCP 查看协议事件。",
+    "description": "从设备与呼叫业务下钻到 RAS、H.225／Q.931、H.245 和 RTP／RTCP 证据。",
+    "businessView": "业务模型",
+    "layersView": "分层统计",
+    "business": {
+      "summary": { "endpoints": "观察到的终端", "gatekeepers": "网守 GK", "registrations": "注册会话", "calls": "业务呼叫", "issues": "关联异常" },
+      "registrations": "注册与解除注册",
+      "calls": "业务呼叫",
+      "endpoint": "终端",
+      "aliases": "别名",
+      "state": "状态",
+      "registeredAt": "注册时间",
+      "refreshedAt": "最近续注册",
+      "unregisteredAt": "解除注册时间",
+      "caller": "主叫",
+      "callee": "被叫",
+      "startedAt": "开始时间",
+      "connectedAt": "接通时间",
+      "duration": "接通后时长",
+      "releasedBy": "释放方",
+      "reason": "释放／失败原因",
+      "noRegistrations": "未观察到注册会话。",
+      "noCalls": "未观察到可关联的 H.225 呼叫。",
+      "media": "媒体方向与通道",
+      "noMedia": "尚无可靠关联到本呼叫的媒体通道。",
+      "technical": "技术属性与关联置信信息",
+      "confidence": "置信状态",
+      "issues": {
+        "ras-pairing-conflict": "RAS 请求序号或地址存在多个可行配对，未生成确定结论。",
+        "call-identifier-conflict": "callIdentifier 关联存在冲突，呼叫段保持分开。",
+        "media-association-incomplete": "逻辑通道缺少确认、地址或匹配的 RTP flow，媒体关联不完整。"
+      },
+      "status": {
+        "discovered": "已发现", "registering": "注册中", "registered": "已注册", "rejected": "已拒绝", "unregistered": "已解除注册", "partial": "部分观察", "unknown": "未知",
+        "observed": "已观察", "setup": "已发起", "alerting": "振铃", "connected": "已接通", "released": "已释放", "failed": "失败",
+        "caller": "主叫方", "callee": "被叫方", "other": "第三方",
+        "pending": "等待确认", "acknowledged": "已确认", "closed": "已关闭"
+      }
+    },
     "layers": {
       "ras": "RAS",
       "h225": "H.225／Q.931",
@@ -272,6 +310,61 @@
       "byteOffset": "绝对帧字节偏移",
       "correlation": "关联线索",
       "attributes": "已解析字段"
+    }
+  },
+  "playback": {
+    "open": "播放此方向"
+  },
+  "mapping": {
+    "actualPt": "实际 RTP PT",
+    "codec": "人工媒体映射",
+    "unmapped": "未映射（不尝试解码）",
+    "noEvent": "无 telephone-event",
+    "apply": "应用并保存映射",
+    "dynamic": "动态 PT 不会自动视为 H.264。请依据信令或实际内容明确选择编码。",
+    "mismatch": "信令声明 PT {{declared}}，实际 RTP PT {{actual}}。人工映射只影响本次媒体任务，不改写原始事件。",
+    "stale": "输入快照或目标 flow 已变化，旧人工映射已标为失效；请核对后重新应用。",
+    "companion": "同方向主音频 flow",
+    "companionAuto": "仅在唯一可靠候选时自动选择",
+    "noCompanion": "不混入音频",
+    "businessUnavailable": "当前呼叫媒体缺少唯一可靠的编码／PT 映射，请到对应 flow 详情人工确认。"
+  },
+  "mediaTask": {
+    "playbackTitle": "RTP 直接播放",
+    "playbackDescription": "重新读取原始文件，完整提取并重封装；当前仅开放已通过真实 MSE 验收的 H.264 视频轨。",
+    "videoOnlyPlayback": "当前浏览器不接受原始 G.711 的 MSE 组合。播放仅包含 H.264 视频，未混入音频；可通过下方导出获取原始音轨。",
+    "prepare": "提取并准备播放",
+    "restart": "重新提取",
+    "play": "播放",
+    "reattach": "重新选择原始文件",
+    "exportTitle": "媒体文件导出",
+    "exportDescription": "视频默认尽力混入同方向主音频；仅音频排除视频和 telephone-event。导出不依赖 MSE。",
+    "exportMode": "导出内容",
+    "videoWithAudio": "视频＋尽力混入音频",
+    "audioOnly": "仅音频",
+    "container": "容器与实际轨道",
+    "export": "导出文件",
+    "noTranscode": "只移除 RTP 包装并重组／重封装，不转成 AAC、PCM 或新的 H.264，也不合成 DTMF 提示音。",
+    "exportReady": "已开始下载 {{name}}（{{tracks}}，{{bytes}} 字节）。",
+    "omittedAudio": "未混入音频：{{reason}}。视频导出仍成功。",
+    "summary": "实际媒体与序列诊断",
+    "samples": "个样本",
+    "sequenceSummary": "telephone-event {{events}} 个 · 重复包 {{duplicates}} 个 · 未解释缺口 {{gaps}} 个",
+    "state": {
+      "idle": "空闲", "checking": "检查能力", "extracting": "完整提取 RTP", "remuxing": "无转码重封装", "appending": "追加 MSE 片段", "ready": "就绪", "playing": "播放中", "ended": "已结束", "unsupported": "不支持", "failed": "失败", "cancelled": "已取消", "needs-files": "需要重选文件"
+    },
+    "errors": {
+      "file-content-unavailable": "原始文件内容不可用，请重新选择相同文件。",
+      "no-main-audio": "仅检测到 telephone-event，没有可播放主音频。",
+      "no-target-stream": "未找到与 flow、SSRC 和 PT 匹配的 RTP 包。",
+      "mse-unavailable": "当前浏览器缺少 Worker 或 MediaSource；仍可尝试文件导出。",
+      "mse-not-supported": "浏览器不支持实际轨道 MIME／codec 组合。",
+      "mse-append-failed": "SourceBuffer 追加失败，未将任务标为就绪。",
+      "autoplay-rejected": "浏览器要求用户主动点击播放，媒体已就绪。",
+      "export-size-mismatch": "导出片段总字节数与摘要不一致，下载已取消。",
+      "h264.missing-parameter-sets": "缺少可用于起播的 SPS／PPS。",
+      "h264.missing-idr": "缺少完整 IDR 关键帧，无法从当前位置可靠起播。",
+      "h264.parameter-set-change": "SPS／PPS 中途变化，当前版本已停止而不是沿用旧配置。"
     }
   },
   "notifications": {

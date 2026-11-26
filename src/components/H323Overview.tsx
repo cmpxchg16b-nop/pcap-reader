@@ -37,6 +37,9 @@ import type {
 } from '../analyzers/types';
 import { fiveTupleKey } from '../analyzers/types';
 import JsonTree from './JsonTree';
+import H323BusinessView from './H323BusinessView';
+import MediaTaskPanel from './MediaTaskPanel';
+import { selectH323SessionMedia } from '../media/h323';
 
 const LAYERS: ProtocolLayer[] = ['ras', 'h225', 'h245', 'rtp-rtcp'];
 const DECODE_STATUSES = ['decoded', 'partial', 'unsupported'] as const;
@@ -54,10 +57,15 @@ interface H323OverviewProps {
   sources: FileDataSource[];
   selectedEventId: string | null;
   onSelectEvent: (id: string | null) => void;
+  onPlaySession?: (sessionId: string) => void;
+  onReattachFiles: () => void;
 }
 
-export default function H323Overview({ result, sources, selectedEventId, onSelectEvent }: H323OverviewProps) {
+export default function H323Overview({ result, sources, selectedEventId, onSelectEvent, onPlaySession, onReattachFiles }: H323OverviewProps) {
   const { t } = useTranslation();
+  const [viewMode, setViewMode] = useState<'business' | 'layers'>('business');
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  const activeMedia = useMemo(() => result && activeSessionId ? selectH323SessionMedia(result, activeSessionId) : null, [result, activeSessionId]);
   const allEvents = useMemo<ProtocolEvent[]>(() => [
     ...(result?.signalling.h323.events ?? []),
     ...(result?.media.packetEvents ?? []),
@@ -73,8 +81,12 @@ export default function H323Overview({ result, sources, selectedEventId, onSelec
   const [mediaMode, setMediaMode] = useState<'timeline' | 'flows'>('timeline');
 
   useEffect(() => {
-    if (selectedEvent) setLayer(selectedEvent.layer);
+    if (selectedEvent) {
+      setLayer(selectedEvent.layer);
+      setViewMode('layers');
+    }
   }, [selectedEvent?.id]);
+  useEffect(() => { setActiveSessionId(null); }, [result]);
   useEffect(() => { setPage(0); }, [layer, messageType, sourceId, decodeStatus, address, pageSize]);
   useEffect(() => { setMessageType('all'); setSourceId('all'); setDecodeStatus('all'); setAddress(''); }, [layer]);
 
@@ -112,6 +124,29 @@ export default function H323Overview({ result, sources, selectedEventId, onSelec
         </Box>
       </Box>
 
+      <Paper variant="outlined" sx={{ mb: 2 }}>
+        <Tabs value={viewMode} onChange={(_, value: 'business' | 'layers') => { setViewMode(value); if (value === 'business') onSelectEvent(null); }} data-testid="h323-view-tabs">
+          <Tab value="business" label={t('h323.businessView')} data-testid="h323-business-tab" />
+          <Tab value="layers" label={t('h323.layersView')} data-testid="h323-layers-tab" />
+        </Tabs>
+      </Paper>
+
+      {viewMode === 'business' ? (
+        <>
+          <H323BusinessView
+            business={result?.signalling.h323.business ?? { endpoints: [], gatekeepers: [], registrations: [], calls: [], mediaSessions: [], events: [], issues: [] }}
+            onEvidence={(id) => { setViewMode('layers'); onSelectEvent(id); }}
+            onPlaySession={onPlaySession ?? setActiveSessionId}
+          />
+          {activeMedia && (
+            <Box sx={{ mt: 2 }}>
+              {activeMedia.issue && <Alert severity="warning" sx={{ mb: 1 }}>{t('mapping.businessUnavailable')}<br />{activeMedia.issue}</Alert>}
+              <MediaTaskPanel key={activeSessionId} sources={sources} selection={activeMedia.selection} fileStem={activeMedia.fileStem} onReattachFiles={onReattachFiles} />
+            </Box>
+          )}
+        </>
+      ) : (
+        <>
       <Paper variant="outlined" sx={{ mb: 2 }}>
         <Tabs value={layer} onChange={(_, value: ProtocolLayer) => setLayer(value)} variant="scrollable" scrollButtons="auto">
           {LAYERS.map((item) => (
@@ -209,6 +244,8 @@ export default function H323Overview({ result, sources, selectedEventId, onSelec
             labelDisplayedRows={({ from, to, count }) => t('h323.displayedRows', { from, to, count })}
           />
         </Paper>
+      )}
+        </>
       )}
 
       <EvidenceDialog event={selectedEvent} onClose={() => onSelectEvent(null)} sourceName={sourceName} />

@@ -1,6 +1,7 @@
 import { initialAnalysisProgress } from '../analyzers/progress';
 import type { AnalysisProgress, AnalysisProgressListener } from '../analyzers/progress';
 import { compareProtocolEvents, FileContentUnavailableError, FileDataSource } from '../analyzers/types';
+import { buildH323Business } from '../analyzers/h323-business';
 import type { DataSource, VoIPAnalyzeResult } from '../analyzers/types';
 import { DiagnosticCollector } from './diagnostics';
 import { CaptureParseError } from './errors';
@@ -93,14 +94,15 @@ export async function analyzeCaptureSources(
   const rtp = extractRtpPacketAnalysis(datagrams, diagnostics);
   const rtcp = extractRtcpEvents(datagrams, diagnostics);
   const packetEvents = [...rtp.events, ...rtcp.events].sort(compareProtocolEvents);
+  const business = buildH323Business(h323.events, rtp.flows);
   progress.flows = rtp.flows.length;
   progress.phase = 'complete';
   emit();
   return {
     sourceIds: dataSources.map((source) => source.id),
     synthetic: false,
-    signalling: { sip: { calls }, h323: { events: h323.events } },
-    media: { rtpFlows: rtp.flows, packetEvents },
+    signalling: { sip: { calls }, h323: { events: h323.events, business } },
+    media: { rtpFlows: rtp.flows, packetEvents, bindings: business.bindings },
     diagnostics: diagnostics.finish(),
     coverage: {
       h323EventsComplete: h323.complete,

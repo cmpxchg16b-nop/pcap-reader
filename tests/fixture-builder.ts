@@ -106,6 +106,7 @@ export interface RtpOptions {
   extension?: Uint8Array | number[];
   padding?: number;
   payloadLength?: number;
+  payload?: Uint8Array | number[];
 }
 
 export function rtp(options: RtpOptions): Buffer {
@@ -113,12 +114,13 @@ export function rtp(options: RtpOptions): Buffer {
   const extension = options.extension ? Buffer.from(options.extension) : null;
   if (extension && extension.length % 4 !== 0) throw new Error('Fixture RTP extension must be 32-bit aligned.');
   const padding = options.padding ?? 0;
-  const payloadLength = options.payloadLength ?? 4;
+  const sourcePayload = options.payload ? Buffer.from(options.payload) : null;
+  const payloadLength = sourcePayload?.length ?? options.payloadLength ?? 4;
   const length = 12 + csrcs.length * 4 + (extension ? 4 + extension.length : 0) + payloadLength + padding;
   const packet = Buffer.alloc(length);
   packet[0] = 0x80 | (csrcs.length & 0x0f) | (extension ? 0x10 : 0) | (padding ? 0x20 : 0);
   packet[1] = (options.payloadType ?? 8) | (options.marker ? 0x80 : 0);
-  packet.writeUInt16BE(options.sequence, 2);
+  packet.writeUInt16BE(options.sequence & 0xffff, 2);
   packet.writeUInt32BE(options.timestamp >>> 0, 4);
   packet.writeUInt32BE(options.ssrc >>> 0, 8);
   csrcs.forEach((csrc, index) => packet.writeUInt32BE(csrc >>> 0, 12 + index * 4));
@@ -129,7 +131,8 @@ export function rtp(options: RtpOptions): Buffer {
     extension.copy(packet, offset + 4);
     offset += 4 + extension.length;
   }
-  for (let index = 0; index < payloadLength; index += 1) packet[offset + index] = index & 0xff;
+  if (sourcePayload) sourcePayload.copy(packet, offset);
+  else for (let index = 0; index < payloadLength; index += 1) packet[offset + index] = index & 0xff;
   if (padding) packet[packet.length - 1] = padding;
   return packet;
 }

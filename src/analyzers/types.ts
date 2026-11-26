@@ -1,3 +1,26 @@
+import type { H323BusinessResult } from './h323-business';
+
+export type MediaBindingSource = 'automatic' | 'manual' | 'unknown';
+export type MediaBindingStatus = 'automatic' | 'manual' | 'stale' | 'unknown';
+
+export interface MediaBinding {
+  id: string;
+  source: MediaBindingSource;
+  status: MediaBindingStatus;
+  inputSnapshot?: string;
+  projectId?: string;
+  callId?: string;
+  mediaSessionId?: string;
+  flowKey: string;
+  ssrc: string;
+  mediaKind: 'audio' | 'video' | 'telephone-event' | 'unknown';
+  codec: string;
+  declaredPayloadType?: number;
+  actualPayloadType?: number;
+  actualPayloadTypes: number[];
+  evidenceRefs: string[];
+}
+
 export interface DataSource {
   readonly id: string;
   readonly kind: string;
@@ -128,7 +151,7 @@ export interface SipSignallingAnalyzeResult {
 
 export interface SignallingAnalyzeResult {
   sip: SipSignallingAnalyzeResult;
-  h323: { events: H323SignallingEvent[] };
+  h323: { events: H323SignallingEvent[]; business: H323BusinessResult };
 }
 
 export interface PacketReference {
@@ -215,6 +238,7 @@ export interface RtpFlow {
 export interface MediaAnalyzeResult {
   rtpFlows: RtpFlow[];
   packetEvents: MediaPacketEvent[];
+  bindings: MediaBinding[];
 }
 
 export interface AnalysisCoverage {
@@ -246,19 +270,28 @@ export type VoIPAnalyzeResult = {
   coverage: AnalysisCoverage;
 };
 
+function emptyBusiness(): H323BusinessResult {
+  return { endpoints: [], gatekeepers: [], registrations: [], calls: [], mediaSessions: [], events: [], issues: [] };
+}
+
 /** Restore defaults at the persistence boundary; old saved results remain readable. */
 export function withAnalysisResultDefaults(result: VoIPAnalyzeResult): VoIPAnalyzeResult {
+  const h323 = result.signalling?.h323;
   return {
     ...result,
     signalling: {
       ...result.signalling,
       sip: result.signalling?.sip ?? { calls: [] },
-      h323: result.signalling?.h323 ?? { events: [] },
+      h323: {
+        events: h323?.events ?? [],
+        business: h323?.business ?? emptyBusiness(),
+      },
     },
     media: {
       ...result.media,
       rtpFlows: result.media?.rtpFlows ?? [],
       packetEvents: result.media?.packetEvents ?? [],
+      bindings: result.media?.bindings ?? [],
     },
     diagnostics: result.diagnostics ?? [],
     coverage: result.coverage ?? { h323EventsComplete: true, mediaPacketEventsComplete: true },

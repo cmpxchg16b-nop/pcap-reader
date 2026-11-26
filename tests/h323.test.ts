@@ -37,7 +37,10 @@ function coreEvents(events: ProtocolEvent[]): unknown {
     summary: event.summary,
     decodeStatus: event.decodeStatus,
     attributes: event.attributes,
-    correlationHints: event.correlationHints,
+    correlationHints: {
+      ...event.correlationHints,
+      parentEventId: event.correlationHints.parentEventId ? 'normalized-parent-event' : undefined,
+    },
     order: { ...event.order, byteOffset: 0 },
     evidence: { ...event.evidence, packetReferences: event.evidence.packetReferences.map((reference) => ({ ...reference, sourceId: 'source', byteOffset: 0 })) },
   }));
@@ -172,6 +175,8 @@ test('old persisted results receive empty H.323, media-event and coverage defaul
   const restored = withAnalysisResultDefaults(legacy);
   assert.deepEqual(restored.signalling.h323.events, []);
   assert.deepEqual(restored.media.packetEvents, []);
+  assert.deepEqual(restored.media.bindings, []);
+  assert.deepEqual(restored.signalling.h323.business, { endpoints: [], gatekeepers: [], registrations: [], calls: [], mediaSessions: [], events: [], issues: [] });
   assert.deepEqual(restored.diagnostics, []);
   assert.deepEqual(restored.coverage, { h323EventsComplete: true, mediaPacketEventsComplete: true });
 });

@@ -61,6 +61,7 @@ import UploadFileIcon from '@mui/icons-material/UploadFile';
 import { useTranslation } from 'react-i18next';
 import ColorModeToggle from './components/ColorModeToggle';
 import H323Overview from './components/H323Overview';
+import MediaFlowWorkbench from './components/MediaFlowWorkbench';
 import LanguageSwitcher from './components/LanguageSwitcher';
 import i18n, { localeTagFor } from './i18n';
 import { createStaticVoIPAnalyzeResult } from './analyzers/DefaultVoIPAnalyzer';
@@ -69,10 +70,11 @@ import { initialAnalysisProgress } from './analyzers/progress';
 import type { AnalysisProgress } from './analyzers/progress';
 import type { VoIPAnalyzer } from './analyzers/VoIPAnalyzer';
 import { FileContentUnavailableError, FileDataSource, fiveTupleKey } from './analyzers/types';
-import type { AnalysisDiagnostic, FiveTuple, RtpFlow, SipCall } from './analyzers/types';
+import type { AnalysisDiagnostic, FiveTuple, MediaBinding, RtpFlow, SipCall } from './analyzers/types';
+import { restoreManualBindings } from './analyzers/h323-business';
 import { CaptureParseError } from './parsers/errors';
 import { loadAnalysisResult, saveAnalysisResult } from './result-store';
-import { STORAGE_KEY, createProject, loadWorkspace, serializeWorkspaceForStorage } from './workspace-data';
+import { STORAGE_KEY, createProject, loadWorkspace, projectInputSnapshot, serializeWorkspaceForStorage } from './workspace-data';
 import type {
   PersistedWorkspace,
   Project,
@@ -378,6 +380,17 @@ function App() {
     }
   }
 
+  function saveMediaBindings(projectId: string, flowKey: string, ssrc: string, bindings: MediaBinding[]): void {
+    updateProject(projectId, (current) => ({
+      ...current,
+      updatedAt: new Date().toISOString(),
+      mediaBindings: [
+        ...(current.mediaBindings ?? []).filter((binding) => binding.flowKey !== flowKey || binding.ssrc !== ssrc),
+        ...bindings,
+      ],
+    }));
+  }
+
   return (
     <Box className="app">
       {project ? (
@@ -389,6 +402,7 @@ function App() {
           onClose={closeProject}
           onSelect={selectNode}
           onAddFiles={() => fileInputRef.current?.click()}
+          onSaveMediaBindings={(flowKey, ssrc, bindings) => saveMediaBindings(project.id, flowKey, ssrc, bindings)}
         />
       ) : (
         <ProjectLauncher
@@ -589,6 +603,7 @@ interface WorkspaceProps {
   onClose: () => void;
   onSelect: SelectNode;
   onAddFiles: () => void;
+  onSaveMediaBindings: (flowKey: string, ssrc: string, bindings: MediaBinding[]) => void;
 }
 
 const DEFAULT_SIDEBAR_WIDTH = 272;
@@ -643,10 +658,11 @@ function NavBranch({ id, label, count, icon, selected, expanded, level = 0, clas
   );
 }
 
-function Workspace({ project, selection, storageError, onAnalyze, onClose, onSelect, onAddFiles }: WorkspaceProps) {
+function Workspace({ project, selection, storageError, onAnalyze, onClose, onSelect, onAddFiles, onSaveMediaBindings }: WorkspaceProps) {
   const { t } = useTranslation();
   const selectedCall = projectCalls(project).find((call) => call.id === selection.itemId);
   const selectedFlow = projectFlows(project).find((flow) => fiveTupleKey(flow.fiveTuple) === selection.itemId);
+  const manualBindings = restoreManualBindings(project.mediaBindings ?? [], projectFlows(project), projectInputSnapshot(project));
   const analysisError = project.analysis.error;
   const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SIDEBAR_WIDTH);
   const [isSidebarResizing, setIsSidebarResizing] = useState(false);
@@ -874,10 +890,24 @@ function Workspace({ project, selection, storageError, onAnalyze, onClose, onSel
               sources={project.sources}
               selectedEventId={selection.itemId}
               onSelectEvent={(id) => onSelect('h323', id)}
+              onReattachFiles={onAddFiles}
             />
           )}
           {selection.section === 'media' && (
-            selectedFlow ? <MediaDetail flow={selectedFlow} onBack={() => onSelect('media')} /> : <MediaOverview flows={projectFlows(project)} onSelect={(id) => onSelect('media', id)} />
+            selectedFlow ? (
+              <MediaDetail flow={selectedFlow} onBack={() => onSelect('media')}>
+                {project.analysis.result && <MediaFlowWorkbench
+                  projectId={project.id}
+                  projectName={project.name}
+                  result={project.analysis.result}
+                  flow={selectedFlow}
+                  sources={project.sources}
+                  manualBindings={manualBindings}
+                  onSaveBindings={onSaveMediaBindings}
+                  onReattachFiles={onAddFiles}
+                />}
+              </MediaDetail>
+            ) : <MediaOverview flows={projectFlows(project)} onSelect={(id) => onSelect('media', id)} />
           )}
         </Box>
       </Box>
@@ -1195,7 +1225,7 @@ function MediaOverview({ flows, onSelect }: { flows: RtpFlow[]; onSelect: (id: s
   );
 }
 
-function MediaDetail({ flow, onBack }: { flow: RtpFlow; onBack: () => void }) {
+function MediaDetail({ flow, onBack, children }: PropsWithChildren<{ flow: RtpFlow; onBack: () => void }>) {
   const { t } = useTranslation();
   const tuple = flow.fiveTuple;
   const csrcs = flow.csrcs ?? [];
@@ -1227,6 +1257,7 @@ function MediaDetail({ flow, onBack }: { flow: RtpFlow; onBack: () => void }) {
           <Box><Typography component="dt">{t('media.destinationPort')}</Typography><Typography className="mono" component="dd">{tuple.destinationPort}</Typography></Box>
         </Box>
       </Paper>
+      {children}
       <Typography className="view-footnote"><InfoIcon />{t('media.footnote')}</Typography>
     </Box>
   );

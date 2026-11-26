@@ -22,7 +22,8 @@
     "selectFiles": "Select files",
     "demo": "Demo",
     "later": "Later",
-    "closeNotice": "Close notification"
+    "closeNotice": "Close notification",
+    "cancel": "Cancel"
   },
   "counts": {
     "sources": "{{count}} data sources",
@@ -211,7 +212,44 @@
   },
   "h323": {
     "title": "H.323 layered statistics",
-    "description": "Inspect protocol events across RAS, H.225/Q.931, H.245, and RTP/RTCP.",
+    "description": "Drill down from endpoint and call behavior to RAS, H.225/Q.931, H.245, and RTP/RTCP evidence.",
+    "businessView": "Business model",
+    "layersView": "Layered statistics",
+    "business": {
+      "summary": { "endpoints": "Observed endpoints", "gatekeepers": "Gatekeepers", "registrations": "Registration sessions", "calls": "Business calls", "issues": "Association issues" },
+      "registrations": "Registration and unregistration",
+      "calls": "Business calls",
+      "endpoint": "Endpoint",
+      "aliases": "Aliases",
+      "state": "State",
+      "registeredAt": "Registered",
+      "refreshedAt": "Last refresh",
+      "unregisteredAt": "Unregistered",
+      "caller": "Caller",
+      "callee": "Callee",
+      "startedAt": "Started",
+      "connectedAt": "Connected",
+      "duration": "Connected duration",
+      "releasedBy": "Released by",
+      "reason": "Release/failure reason",
+      "noRegistrations": "No registration sessions observed.",
+      "noCalls": "No associated H.225 calls observed.",
+      "media": "Media directions and channels",
+      "noMedia": "No media channel is reliably associated with this call.",
+      "technical": "Technical attributes and association confidence",
+      "confidence": "Confidence",
+      "issues": {
+        "ras-pairing-conflict": "Multiple plausible RAS responses share a sequence and addresses; no deterministic pairing was made.",
+        "call-identifier-conflict": "callIdentifier association is conflicting; call segments remain separate.",
+        "media-association-incomplete": "The logical channel lacks acknowledgement, an address, or a matching RTP flow."
+      },
+      "status": {
+        "discovered": "Discovered", "registering": "Registering", "registered": "Registered", "rejected": "Rejected", "unregistered": "Unregistered", "partial": "Partial observation", "unknown": "Unknown",
+        "observed": "Observed", "setup": "Setup", "alerting": "Alerting", "connected": "Connected", "released": "Released", "failed": "Failed",
+        "caller": "Caller", "callee": "Callee", "other": "Other",
+        "pending": "Pending", "acknowledged": "Acknowledged", "closed": "Closed"
+      }
+    },
     "layers": {
       "ras": "RAS",
       "h225": "H.225/Q.931",
@@ -272,6 +310,61 @@
       "byteOffset": "Absolute frame byte offset",
       "correlation": "Correlation hints",
       "attributes": "Decoded fields"
+    }
+  },
+  "playback": {
+    "open": "Play this direction"
+  },
+  "mapping": {
+    "actualPt": "Actual RTP PT",
+    "codec": "Manual media mapping",
+    "unmapped": "Unmapped (do not try decoding)",
+    "noEvent": "No telephone-event",
+    "apply": "Apply and save mapping",
+    "dynamic": "A dynamic PT is never implicitly H.264. Select a codec from signalling or verified content.",
+    "mismatch": "Signalling declares PT {{declared}}, while RTP uses PT {{actual}}. Manual mapping affects this media task only and never rewrites protocol events.",
+    "stale": "The input snapshot or target flow changed. Old manual mappings are stale; review and apply them again.",
+    "companion": "Same-direction main audio flow",
+    "companionAuto": "Select automatically only with one reliable candidate",
+    "noCompanion": "Do not include audio",
+    "businessUnavailable": "This call lacks one unambiguous codec/PT mapping. Confirm it in the corresponding media flow detail."
+  },
+  "mediaTask": {
+    "playbackTitle": "Direct RTP playback",
+    "playbackDescription": "Reads original files again, extracts complete RTP, and remuxes without re-encoding. Only the verified H.264 video track is currently offered for MSE.",
+    "videoOnlyPlayback": "This browser rejects the original G.711 MSE combination. Playback contains H.264 video only and no audio; export the original audio below.",
+    "prepare": "Extract and prepare",
+    "restart": "Extract again",
+    "play": "Play",
+    "reattach": "Reselect original files",
+    "exportTitle": "Media file export",
+    "exportDescription": "Video tries to include same-direction main audio by default. Audio-only excludes video and telephone-event. Export does not depend on MSE.",
+    "exportMode": "Export content",
+    "videoWithAudio": "Video + best-effort audio",
+    "audioOnly": "Audio only",
+    "container": "Container and actual tracks",
+    "export": "Export file",
+    "noTranscode": "Only RTP removal, reconstruction, and remuxing are performed. No AAC, PCM, new H.264, or synthesized DTMF tones are generated.",
+    "exportReady": "Download started: {{name}} ({{tracks}}, {{bytes}} bytes).",
+    "omittedAudio": "Audio was not mixed in: {{reason}}. Video export still succeeded.",
+    "summary": "Actual media and sequence diagnostics",
+    "samples": "samples",
+    "sequenceSummary": "{{events}} telephone-events · {{duplicates}} duplicate packets · {{gaps}} unexplained missing packets",
+    "state": {
+      "idle": "Idle", "checking": "Checking capabilities", "extracting": "Extracting complete RTP", "remuxing": "Remuxing without re-encoding", "appending": "Appending MSE fragments", "ready": "Ready", "playing": "Playing", "ended": "Ended", "unsupported": "Unsupported", "failed": "Failed", "cancelled": "Cancelled", "needs-files": "Files required"
+    },
+    "errors": {
+      "file-content-unavailable": "Original file content is unavailable. Reselect the same files.",
+      "no-main-audio": "Only telephone-event was detected; there is no playable main audio.",
+      "no-target-stream": "No RTP packets match the selected flow, SSRC, and payload type.",
+      "mse-unavailable": "Worker or MediaSource is unavailable. File export may still work.",
+      "mse-not-supported": "The browser does not support the actual track MIME/codec combination.",
+      "mse-append-failed": "SourceBuffer append failed; the task was not marked ready.",
+      "autoplay-rejected": "The browser requires a user gesture. Media is ready.",
+      "export-size-mismatch": "Export chunks did not match the declared size; download was cancelled.",
+      "h264.missing-parameter-sets": "SPS/PPS required for startup are missing.",
+      "h264.missing-idr": "No complete IDR keyframe is available for reliable startup.",
+      "h264.parameter-set-change": "SPS/PPS changed mid-stream; processing stopped instead of reusing an obsolete configuration."
     }
   },
   "notifications": {

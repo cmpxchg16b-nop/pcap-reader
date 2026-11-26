@@ -34,12 +34,16 @@ function udpRas(timestamp: number, source: string, destination: string, payload:
 
 export function h323RasPackets(): FixturePacket[] {
   const names = Object.keys(data.ras) as Array<keyof typeof data.ras>;
-  return names.map((name, index) => udpRas(
-    baseTime + index * 10,
-    index % 2 === 0 ? client : server,
-    index % 2 === 0 ? server : client,
-    data.ras[name],
-  ));
+  const requests = new Set(['grq', 'rrq', 'arq', 'urq']);
+  return names.map((name, index) => {
+    const request = requests.has(name);
+    return udpRas(
+      baseTime + index * 10,
+      request ? client : server,
+      request ? server : client,
+      data.ras[name],
+    );
+  });
 }
 
 interface TcpBuilder {

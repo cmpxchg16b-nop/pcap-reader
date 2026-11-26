@@ -6,13 +6,15 @@ import type { UdpDatagram } from './types';
 
 const MAX_RTP_EVENTS = 200_000;
 
-interface RtpHeader {
+export interface RtpHeader {
   payloadType: number;
   marker: boolean;
   sequence: number;
   timestamp: number;
   ssrc: number;
   csrcs: number[];
+  payloadOffset: number;
+  payloadEnd: number;
 }
 
 interface RtpCandidate {
@@ -35,7 +37,7 @@ function sourceIdentifier(value: number): string {
 }
 
 /** Returns null for non-RTP/RTCP, a reason for malformed RTP-like data, or a validated header. */
-function parseRtpHeader(payload: Uint8Array): { header?: RtpHeader; error?: string } {
+export function parseRtpHeader(payload: Uint8Array): { header?: RtpHeader; error?: string } {
   if (payload.length < 2 || payload[0] >> 6 !== 2) return {};
   // RFC 5761 reserves the RTCP packet-type byte range to avoid RTP/RTCP mux ambiguity.
   if (payload[1] >= 192 && payload[1] <= 223) return {};
@@ -53,11 +55,13 @@ function parseRtpHeader(payload: Uint8Array): { header?: RtpHeader; error?: stri
     headerLength += 4 + extensionWords * 4;
     if (headerLength > payload.length) return { error: 'RTP extension data exceeds the UDP payload.' };
   }
+  let payloadEnd = payload.length;
   if (hasPadding) {
     const paddingLength = payload[payload.length - 1];
     if (paddingLength === 0 || paddingLength > payload.length - headerLength) {
       return { error: 'RTP padding is zero or exceeds the remaining packet payload.' };
     }
+    payloadEnd -= paddingLength;
   }
   return {
     header: {
@@ -67,6 +71,8 @@ function parseRtpHeader(payload: Uint8Array): { header?: RtpHeader; error?: stri
       timestamp: u32(payload, 4),
       ssrc: u32(payload, 8),
       csrcs,
+      payloadOffset: headerLength,
+      payloadEnd,
     },
   };
 }

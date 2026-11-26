@@ -18,6 +18,7 @@ import {
   h323SlowStartPackets,
   h323TunnelingPackets,
 } from '../tests/h323-fixture-builder';
+import { mediaFixturePackets } from '../tests/media-fixture-builder';
 
 const output = path.resolve('tests/fixtures');
 mkdirSync(output, { recursive: true });
@@ -39,6 +40,12 @@ const files: Record<string, Buffer> = {
   'h323-fast-start.pcap': pcap(h323FastStartPackets()),
   'h323-tunneling.pcap': pcap(h323TunnelingPackets()),
   'h323-negative.pcap': pcap(h323NegativePackets()),
+  'rtp-remux-h264-pcma.pcap': pcap(mediaFixturePackets('rtp-remux-h264-pcma.pcap')),
+  'rtp-remux-h264-pcma.pcapng': pcapng(mediaFixturePackets('rtp-remux-h264-pcma.pcapng')),
+  'rtp-remux-pcmu.pcap': pcap(mediaFixturePackets('rtp-remux-pcmu.pcap')),
+  'rtp-telephone-event.pcap': pcap(mediaFixturePackets('rtp-telephone-event.pcap')),
+  'rtp-telephone-event-only.pcap': pcap(mediaFixturePackets('rtp-telephone-event-only.pcap')),
+  'rtp-opus.pcap': pcap(mediaFixturePackets('rtp-opus.pcap')),
 };
 for (const [name, bytes] of Object.entries(files)) writeFileSync(path.join(output, name), bytes);
 console.log(`Generated ${Object.keys(files).length} fixtures in ${output}`);

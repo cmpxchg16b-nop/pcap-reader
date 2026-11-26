@@ -2,6 +2,7 @@ import type { VoIPAnalyzer } from './VoIPAnalyzer';
 import type { AnalysisProgressListener } from './progress';
 import { analyzeCaptureSources } from '../parsers/pipeline';
 import { fiveTupleKey } from './types';
+import { emptyH323BusinessResult } from './h323-business';
 import type { DataSource, FiveTuple, VoIPAnalyzeResult } from './types';
 
 const callOneNetwork: FiveTuple = {
@@ -147,7 +148,7 @@ const STATIC_RESULT: VoIPAnalyzeResult = {
         },
       ],
     },
-    h323: { events: [] },
+    h323: { events: [], business: emptyH323BusinessResult() },
   },
   diagnostics: [],
   coverage: { h323EventsComplete: true, mediaPacketEventsComplete: true },
@@ -173,6 +174,7 @@ const STATIC_RESULT: VoIPAnalyzeResult = {
       },
     ],
     packetEvents: [],
+    bindings: [],
   },
 };
 

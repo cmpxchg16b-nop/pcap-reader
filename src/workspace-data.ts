@@ -1,6 +1,7 @@
 import { createStaticVoIPAnalyzeResult } from './analyzers/DefaultVoIPAnalyzer';
 import { FileDataSource, withAnalysisResultDefaults } from './analyzers/types';
-import type { RtpFlow, SipCall, VoIPAnalyzeResult } from './analyzers/types';
+import { emptyH323BusinessResult } from './analyzers/h323-business';
+import type { MediaBinding, RtpFlow, SipCall, VoIPAnalyzeResult } from './analyzers/types';
 
 export const STORAGE_KEY = 'pcap-reader.workspace.v1';
 
@@ -26,6 +27,8 @@ export interface Project {
   updatedAt: string;
   sources: FileDataSource[];
   analysis: AnalysisState;
+  /** User-authored media mappings only; protocol observations and automatic results stay immutable. */
+  mediaBindings: MediaBinding[];
 }
 
 export interface WorkspaceSelection {
@@ -85,6 +88,7 @@ const demoProject: Project = {
   createdAt: '2026-11-25T09:30:00+08:00',
   updatedAt: '2026-11-25T10:20:00+08:00',
   sources: demoSources,
+  mediaBindings: [],
   analysis: {
     status: 'succeeded',
     lastAnalyzedAt: '2026-11-25T10:20:00+08:00',
@@ -128,8 +132,8 @@ export function loadWorkspace(): PersistedWorkspace {
         ? {
             sourceIds: sources.map((source) => source.id),
             synthetic: true,
-            signalling: { sip: { calls: calls ?? [] }, h323: { events: [] } },
-            media: { rtpFlows: flows ?? [], packetEvents: [] },
+            signalling: { sip: { calls: calls ?? [] }, h323: { events: [], business: emptyH323BusinessResult() } },
+            media: { rtpFlows: flows ?? [], packetEvents: [], bindings: [] },
             diagnostics: [],
             coverage: { h323EventsComplete: true, mediaPacketEventsComplete: true },
           }
@@ -138,6 +142,7 @@ export function loadWorkspace(): PersistedWorkspace {
       return {
         ...rest,
         sources,
+        mediaBindings: project.mediaBindings ?? [],
         analysis: {
           ...project.analysis,
           result: storedResult ? withAnalysisResultDefaults(storedResult) : null,
@@ -161,6 +166,7 @@ export function createProject(name: string): Project {
     createdAt: now,
     updatedAt: now,
     sources: [],
+    mediaBindings: [],
     analysis: {
       status: 'idle',
       lastAnalyzedAt: null,
@@ -169,4 +175,8 @@ export function createProject(name: string): Project {
       result: null,
     },
   };
+}
+
+export function projectInputSnapshot(project: Pick<Project, 'sources'>): string {
+  return JSON.stringify(project.sources.map((source) => [source.id, source.name, source.size, source.lastModified]));
 }

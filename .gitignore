@@ -9,3 +9,4 @@ next-env.d.ts
 *.local
 npm-debug.log*
 /example-data/
+/src/app/remux-probe/page.tsx

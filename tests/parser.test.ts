@@ -301,7 +301,7 @@ test('localStorage serialization keeps metadata but externalizes real results', 
     activeProjectId: 'indexed-project',
     projects: [{
       id: 'indexed-project', name: 'Indexed result', isDemo: false,
-      createdAt: new Date(0).toISOString(), updatedAt: new Date(0).toISOString(), sources: [source],
+      createdAt: new Date(0).toISOString(), updatedAt: new Date(0).toISOString(), sources: [source], mediaBindings: [],
       analysis: {
         status: 'succeeded', lastAnalyzedAt: new Date(0).toISOString(), isStale: false,
         error: null, result, resultRef: 'indexeddb',
