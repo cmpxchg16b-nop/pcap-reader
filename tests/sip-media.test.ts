@@ -4,7 +4,7 @@ import { DefaultVoIPAnalyzer } from '../src/analyzers/DefaultVoIPAnalyzer';
 import { buildSipMediaBindings } from '../src/analyzers/sip-media';
 import { FileDataSource, fiveTupleKey } from '../src/analyzers/types';
 import type { RtpFlow, SignallingMessage, SipCall } from '../src/analyzers/types';
-import { defaultTrackForFlow, trackFromBinding } from '../src/media/mapping';
+import { defaultTrackForFlow, signallingCodecCandidatesForFlow, trackFromBinding } from '../src/media/mapping';
 import { extractMediaSamples } from '../src/media/extract';
 import { baseTime, client, pcap, server, sip, udpFrame } from './fixture-builder';
 import { audioFlow, audioSsrc, h264PcmaPackets, telephoneEventPackets, videoFlow, videoSsrc } from './media-fixture-builder';
@@ -185,4 +185,21 @@ test('real same-SSRC DTMF signalling automatically excludes events from main aud
   assert.equal(extracted.tracks[0].samples.length, 30);
   assert.equal(extracted.tracks[0].missingPacketCount, 0);
   assert.equal(extracted.telephoneEvents.length, 3);
+});
+
+
+test('codec candidates come from current signalling rather than the supported-codec whitelist', () => {
+  const flow = makeFlow();
+  const automatic = buildSipMediaBindings([h264Negotiation()], [flow]);
+  assert.deepEqual(signallingCodecCandidatesForFlow(flow, hex(videoSsrc), automatic), ['H264']);
+
+  const opus = { ...automatic[0], id: 'signalled-opus', codec: 'OPUS' };
+  assert.deepEqual(signallingCodecCandidatesForFlow(flow, hex(videoSsrc), [...automatic, opus]), ['H264', 'OPUS']);
+
+  const manualOnly = { ...automatic[0], id: 'manual-only', source: 'manual' as const, status: 'manual' as const, protocol: undefined };
+  assert.deepEqual(signallingCodecCandidatesForFlow(flow, hex(videoSsrc), [manualOnly]), []);
+
+  const eventOnly = { ...automatic[0], id: 'event-only', mediaKind: 'telephone-event' as const, codec: 'telephone-event' };
+  assert.deepEqual(signallingCodecCandidatesForFlow(flow, hex(videoSsrc), [eventOnly]), []);
+  assert.deepEqual(signallingCodecCandidatesForFlow(makeFlow('audio'), hex(audioSsrc), []), ['PCMA']);
 });

@@ -10,7 +10,8 @@ import type { FileDataSource } from '../analyzers/types';
 import { MediaExportSession } from '../media/export-client';
 import { mediaContainerOptions } from '../media/exporters';
 import { MsePlaybackSession } from '../media/mse-player';
-import type { MediaExtractionSelection, MediaTaskState } from '../media/types';
+import { preferredPlaybackMode, tracksForPlaybackMode } from '../media/playback';
+import type { MediaExtractionSelection, MediaPlaybackMode, MediaTaskState } from '../media/types';
 import type { MediaTaskSummary, MediaWorkerStart } from '../workers/media-worker-protocol';
 import type { WorkerSourceInput } from '../workers/capture-worker-protocol';
 
@@ -25,6 +26,8 @@ function stateText(state: MediaTaskState, t: TFunction): string {
   return t(`mediaTask.state.${state}`, { defaultValue: state });
 }
 
+const PLAYBACK_MODES: MediaPlaybackMode[] = ['video-audio', 'video', 'audio'];
+
 export default function MediaTaskPanel({ sources, selection, fileStem, onReattachFiles }: MediaTaskPanelProps) {
   const { t } = useTranslation();
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -36,10 +39,12 @@ export default function MediaTaskPanel({ sources, selection, fileStem, onReattac
   const [exportError, setExportError] = useState<{ code: string; message: string } | null>(null);
   const [playbackSummary, setPlaybackSummary] = useState<MediaTaskSummary | null>(null);
   const [exportSummary, setExportSummary] = useState<MediaTaskSummary | null>(null);
+  const [playbackMode, setPlaybackMode] = useState<MediaPlaybackMode>(preferredPlaybackMode(selection));
   const [mode, setMode] = useState<'video' | 'audio'>(selection.tracks.some((track) => track.kind === 'video') ? 'video' : 'audio');
   const signature = useMemo(() => JSON.stringify(selection), [selection]);
   const videoTracks = selection.tracks.filter((track) => track.kind === 'video' && track.codec === 'H264');
-  const hasOmittedPlaybackAudio = videoTracks.length > 0 && selection.tracks.some((track) => track.kind === 'audio');
+  const playbackCandidates = PLAYBACK_MODES.map((candidateMode) => ({ mode: candidateMode, tracks: tracksForPlaybackMode(selection, candidateMode) }));
+  const selectedPlayback = playbackCandidates.find((candidate) => candidate.mode === playbackMode) ?? playbackCandidates[0];
   const options = useMemo(() => mediaContainerOptions({ tracks: selection.tracks }, mode).filter((option) => option.available), [selection, mode]);
   const [container, setContainer] = useState<(typeof options)[number]['container']>('mp4');
   useEffect(() => {
@@ -47,16 +52,19 @@ export default function MediaTaskPanel({ sources, selection, fileStem, onReattac
   }, [options, container]);
 
   useEffect(() => {
+    setMode(selection.tracks.some((track) => track.kind === 'video') ? 'video' : 'audio');
+    setPlaybackMode((current) => tracksForPlaybackMode(selection, current).length > 0 ? current : preferredPlaybackMode(selection));
+  }, [signature]);
+  useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
     const playback = new MsePlaybackSession(video, { onState: setPlaybackState, onSummary: setPlaybackSummary, onError: setPlaybackError });
     playbackRef.current = playback;
-    setMode(selection.tracks.some((track) => track.kind === 'video') ? 'video' : 'audio');
     setPlaybackState('idle');
     setPlaybackError(null);
     setPlaybackSummary(null);
     return () => playback.dispose(false);
-  }, [signature]);
+  }, [signature, playbackMode]);
   useEffect(() => {
     const session = new MediaExportSession();
     exportRef.current = session;
@@ -79,15 +87,15 @@ export default function MediaTaskPanel({ sources, selection, fileStem, onReattac
     return {
       type: 'start', taskId: id, operation, sources: workerSources(),
       selection: { ...selection, tracks },
-      ...(operation === 'export' ? { exportOptions: { container, mode, fileStem } } : {}),
+      ...(operation === 'playback' ? { playbackMode } : { exportOptions: { container, mode, fileStem } }),
     };
   }
   function startPlayback() {
-    if (videoTracks.length !== 1 || !playbackRef.current) return;
+    if (selectedPlayback.tracks.length === 0 || !playbackRef.current) return;
     setPlaybackError(null);
     setPlaybackSummary(null);
     try {
-      playbackRef.current.start(request('playback', [videoTracks[0]], taskId('playback')));
+      playbackRef.current.start(request('playback', selectedPlayback.tracks, taskId('playback')));
     } catch (error) {
       const unavailable = error instanceof FileContentUnavailableError;
       setPlaybackState(unavailable ? 'needs-files' : 'failed');
@@ -108,7 +116,12 @@ export default function MediaTaskPanel({ sources, selection, fileStem, onReattac
     }
   }
   const renderError = (error: { code: string; message: string } | null) => error ? (
-    <Alert severity={error.code === 'autoplay-rejected' ? 'info' : 'warning'}>{t(`mediaTask.errors.${error.code}`, { defaultValue: error.message })}</Alert>
+    <Alert severity={error.code === 'autoplay-rejected' ? 'info' : 'warning'}>
+      {t(`mediaTask.errors.${error.code}`, { defaultValue: error.message })}
+      {['mse-not-supported', 'mse-append-failed', 'playback-no-candidates'].includes(error.code) && (
+        <Box component="span" sx={{ display: 'block', mt: 0.5, overflowWrap: 'anywhere' }}>{error.message}</Box>
+      )}
+    </Alert>
   ) : null;
 
   return (
@@ -116,15 +129,35 @@ export default function MediaTaskPanel({ sources, selection, fileStem, onReattac
       <Paper variant="outlined" sx={{ p: 2 }}>
         <Typography component="h2" variant="h6">{t('mediaTask.playbackTitle')}</Typography>
         <Typography component="small">{t('mediaTask.playbackDescription')}</Typography>
-        {hasOmittedPlaybackAudio && <Alert severity="info" sx={{ mt: 1 }}>{t('mediaTask.videoOnlyPlayback')}</Alert>}
+        <TextField
+          select
+          size="small"
+          label={t('mediaTask.playbackMode')}
+          value={playbackMode}
+          onChange={(event) => setPlaybackMode(event.target.value as MediaPlaybackMode)}
+          sx={{ mt: 1.5, minWidth: 240, display: 'flex' }}
+          data-testid="playback-mode-select"
+        >
+          {playbackCandidates.map((candidate) => (
+            <MenuItem key={candidate.mode} value={candidate.mode} disabled={candidate.tracks.length === 0}>
+              {t(`mediaTask.playbackModes.${candidate.mode}`)} · {candidate.tracks.map((track) => track.codec).join(' + ') || t('mediaTask.noTracks')}
+            </MenuItem>
+          ))}
+        </TextField>
         <Stack direction="row" spacing={1} sx={{ mt: 1.5, flexWrap: 'wrap' }}>
-          <Button variant="contained" startIcon={<PlayArrowIcon />} disabled={videoTracks.length !== 1 || ['checking', 'extracting', 'remuxing', 'appending'].includes(playbackState)} onClick={startPlayback} data-testid="media-play-prepare">
+          <Button variant="contained" startIcon={<PlayArrowIcon />} disabled={selectedPlayback.tracks.length === 0 || ['checking', 'extracting', 'remuxing', 'appending'].includes(playbackState)} onClick={startPlayback} data-testid="media-play-prepare">
             {playbackState === 'ready' || playbackState === 'playing' || playbackState === 'ended' ? t('mediaTask.restart') : t('mediaTask.prepare')}
           </Button>
           <Button variant="outlined" disabled={!['ready', 'ended', 'playing'].includes(playbackState)} onClick={() => void playbackRef.current?.play()} data-testid="media-play">{t('mediaTask.play')}</Button>
           <Button color="inherit" startIcon={<StopIcon />} disabled={playbackState === 'idle'} onClick={() => playbackRef.current?.dispose()}>{t('common.cancel')}</Button>
           <Chip label={stateText(playbackState, t)} size="small" variant="outlined" />
         </Stack>
+        <Typography component="small" sx={{ display: 'block', mt: 1 }}>{t('mediaTask.playbackContainerHint')}</Typography>
+        {playbackSummary?.playback && (
+          <Typography component="small" sx={{ display: 'block', mt: 1 }} data-testid="playback-mime">
+            {t('mediaTask.actualPlaybackMime', { container: playbackSummary.playback.container.toUpperCase(), mime: playbackSummary.playback.mimeType })}
+          </Typography>
+        )}
         {renderError(playbackError)}
         {playbackState === 'needs-files' && <Button onClick={onReattachFiles}>{t('mediaTask.reattach')}</Button>}
         <video ref={videoRef} controls style={{ display: 'block', width: '100%', maxHeight: 360, marginTop: 12, background: '#111' }} onPlay={() => setPlaybackState('playing')} onPause={() => setPlaybackState((current) => current === 'playing' ? 'ready' : current)} onEnded={() => setPlaybackState('ended')} data-testid="media-video" />

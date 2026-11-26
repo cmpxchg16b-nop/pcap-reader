@@ -1,5 +1,5 @@
 import type { WorkerSourceInput } from './capture-worker-protocol';
-import type { MediaContainer, MediaExtractionSelection, MediaDiagnostic, MediaTaskState, MediaSegmentHealth, MediaSegmentStatus } from '../media/types';
+import type { MediaContainer, MediaExtractionSelection, MediaDiagnostic, MediaTaskState, MediaSegmentHealth, MediaSegmentStatus, MediaPlaybackContainer, MediaPlaybackMode } from '../media/types';
 
 export interface MediaExportRequestOptions {
   container: Exclude<MediaContainer, 'fmp4'>;
@@ -13,6 +13,7 @@ export interface MediaWorkerStart {
   operation: 'playback' | 'export';
   sources: WorkerSourceInput[];
   selection: MediaExtractionSelection;
+  playbackMode?: MediaPlaybackMode;
   exportOptions?: MediaExportRequestOptions;
 }
 export interface MediaWorkerCancel { type: 'cancel'; taskId: string }
@@ -43,6 +44,12 @@ export interface MediaTaskSummary {
   telephoneEventCount: number;
   packetsExamined: number;
   matchedPacketCount: number;
+  playback?: {
+    mode: MediaPlaybackMode;
+    container: MediaPlaybackContainer;
+    mimeType: string;
+    durationMs: number;
+  };
   output?: {
     fileName: string;
     mimeType: string;
@@ -52,10 +59,17 @@ export interface MediaTaskSummary {
   };
 }
 
+export interface MediaPlaybackWireCandidate {
+  container: MediaPlaybackContainer;
+  mimeType: string;
+  durationMs: number;
+  initialization?: ArrayBuffer;
+  fragments: Array<{ trackId: number; sequence: number; data: ArrayBuffer }>;
+}
+
 export type MediaWorkerResponse =
   | { taskId: string; type: 'state'; state: MediaTaskState; packetsExamined?: number }
-  | { taskId: string; type: 'playback-init'; mimeType: string; durationMs: number; data: ArrayBuffer }
-  | { taskId: string; type: 'playback-fragment'; sequence: number; trackId: number; data: ArrayBuffer }
+  | { taskId: string; type: 'playback-candidates'; candidates: MediaPlaybackWireCandidate[] }
   | { taskId: string; type: 'export-start'; fileName: string; mimeType: string }
   | { taskId: string; type: 'export-chunk'; index: number; data: ArrayBuffer }
   | { taskId: string; type: 'complete'; summary: MediaTaskSummary }

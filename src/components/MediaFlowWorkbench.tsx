@@ -3,7 +3,7 @@ import { Alert, Box, Button, Chip, Collapse, MenuItem, Stack, TextField } from '
 import { useTranslation } from 'react-i18next';
 import { fiveTupleKey } from '../analyzers/types';
 import type { FileDataSource, MediaBinding, RtpFlow, VoIPAnalyzeResult } from '../analyzers/types';
-import { defaultTrackForFlow, normalizeMediaCodec } from '../media/mapping';
+import { defaultTrackForFlow, normalizeMediaCodec, signallingCodecCandidatesForFlow } from '../media/mapping';
 import type { MediaCodec, MediaExtractionSelection, MediaTrackSelection, TelephoneEventSelection } from '../media/types';
 import { projectInputSnapshot } from '../workspace-data';
 import MediaTaskPanel from './MediaTaskPanel';
@@ -86,6 +86,8 @@ export default function MediaFlowWorkbench({ projectId, projectName, result, flo
   const observedPayloadTypes = Array.from(new Set(flow.tracks
     ? flow.tracks.filter((track) => track.ssrc === selectedSsrc).map((track) => track.payloadType)
     : flow.payloadTypes)).sort((left, right) => left - right);
+  const codecCandidates = signallingCodecCandidatesForFlow(flow, selectedSsrc, result.media.bindings);
+  const selectedCodec = codecCandidates.includes(codec as MediaCodec) ? codec : '';
 
   const companionCandidates = useMemo(() => result.media.rtpFlows.flatMap((candidate) => {
     const candidateKey = fiveTupleKey(candidate.fiveTuple);
@@ -114,7 +116,7 @@ export default function MediaFlowWorkbench({ projectId, projectName, result, flo
   }, [appliedTrack, appliedEventPt, companion, result.sourceIds, flow.sourceIds, key, bindings]);
 
   function applyMapping() {
-    const actualCodec = codec;
+    const actualCodec = selectedCodec;
     const declared = selectedBinding?.declaredPayloadType ?? (selectedPt === 0 || selectedPt === 8 ? selectedPt : undefined);
     const track: MediaTrackSelection | null = actualCodec ? {
       id: `manual:${projectId}:${key}:${selectedSsrc}:${selectedPt}`,
@@ -189,14 +191,13 @@ export default function MediaFlowWorkbench({ projectId, projectName, result, flo
           }}>
             {observedPayloadTypes.map((item) => <MenuItem key={item} value={item}>{item}</MenuItem>)}
           </TextField>
-          <TextField select size="small" label={t('mapping.codec')} value={codec} onChange={(event) => setCodec(event.target.value as MediaCodec | '')} sx={{ minWidth: 180 }}>
-            <MenuItem value="">{t('mapping.unmapped')}</MenuItem><MenuItem value="H264">H.264 / video</MenuItem>
-            <MenuItem value="PCMA">PCMA / G.711 A-law</MenuItem><MenuItem value="PCMU">PCMU / G.711 μ-law</MenuItem>
-            <MenuItem value="OPUS">Opus / audio</MenuItem>
+          <TextField select size="small" label={t('mapping.codec')} value={selectedCodec} onChange={(event) => setCodec(event.target.value as MediaCodec | '')} sx={{ minWidth: 180 }} helperText={t('mapping.codecEvidence')} data-testid="codec-candidate-select">
+            <MenuItem value="">{t(codecCandidates.length > 0 ? 'mapping.unmapped' : 'mapping.noSignallingCodec')}</MenuItem>
+            {codecCandidates.map((candidate) => <MenuItem key={candidate} value={candidate} data-codec={candidate}>{candidate === 'H264' ? 'H.264 / video' : candidate === 'OPUS' ? 'Opus / audio' : `${candidate} / audio`}</MenuItem>)}
           </TextField>
           <TextField select size="small" label="telephone-event PT" value={eventPt} onChange={(event) => setEventPt(event.target.value === '' ? '' : Number(event.target.value))}>
             <MenuItem value="">{t('mapping.noEvent')}</MenuItem>
-            {observedPayloadTypes.filter((item) => item !== selectedPt || codec === '').map((item) => <MenuItem key={item} value={item}>{item}</MenuItem>)}
+            {observedPayloadTypes.filter((item) => item !== selectedPt || selectedCodec === '').map((item) => <MenuItem key={item} value={item}>{item}</MenuItem>)}
           </TextField>
           <Button variant="outlined" onClick={applyMapping} data-testid="mapping-apply">{t(review ? 'mapping.confirm' : 'mapping.apply')}</Button>
         </Stack>

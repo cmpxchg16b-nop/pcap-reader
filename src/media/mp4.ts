@@ -106,7 +106,7 @@ function codecName(track: MediaTrackSamples): string {
   if (track.selection.codec === 'H264') return track.config?.codec ?? '';
   if (track.selection.codec === 'PCMA') return 'alaw';
   if (track.selection.codec === 'PCMU') return 'ulaw';
-  return 'opus';
+  return 'Opus';
 }
 function sampleFlags(track: MediaTrackSamples, sample: MediaSample): number {
   if (track.selection.kind === 'audio') return 0x02000000;

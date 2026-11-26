@@ -1,6 +1,8 @@
 export type MediaCodec = 'H264' | 'PCMA' | 'PCMU' | 'OPUS';
 export type PlayableMediaKind = 'audio' | 'video';
 export type MediaContainer = 'fmp4' | 'mp4' | 'mkv' | 'wav' | 'ogg';
+export type MediaPlaybackMode = 'video-audio' | 'video' | 'audio';
+export type MediaPlaybackContainer = 'fmp4' | 'webm' | 'wav' | 'ogg';
 
 export interface MediaTrackSelection {
   id: string;

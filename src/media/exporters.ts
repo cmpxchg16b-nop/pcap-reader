@@ -103,9 +103,9 @@ function mkvTrack(track: MediaTrackSamples, index: number): Uint8Array {
   }
   return ebml('AE', ...fields);
 }
-function mkv(tracks: MediaTrackSamples[], options: MediaExportRequestOptions): MediaExportArtifact {
+function matroskaArtifact(tracks: MediaTrackSamples[], options: MediaExportRequestOptions, webm: boolean): MediaExportArtifact {
   const durationMs = Math.max(0, ...tracks.map((track) => track.durationMs));
-  const header = ebml('1A45DFA3', ebmlUint('4286', 1), ebmlUint('42F7', 1), ebmlUint('42F2', 4), ebmlUint('42F3', 8), ebmlString('4282', 'matroska'), ebmlUint('4287', 4), ebmlUint('4285', 2));
+  const header = ebml('1A45DFA3', ebmlUint('4286', 1), ebmlUint('42F7', 1), ebmlUint('42F2', 4), ebmlUint('42F3', 8), ebmlString('4282', webm ? 'webm' : 'matroska'), ebmlUint('4287', webm ? 2 : 4), ebmlUint('4285', 2));
   const info = ebml('1549A966', ebmlUint('2AD7B1', 1_000_000), ebmlFloat('4489', durationMs), ebmlString('4D80', 'pcap-reader no-reencode'), ebmlString('5741', 'pcap-reader'));
   const trackElement = ebml('1654AE6B', ...tracks.map(mkvTrack));
   // Unknown Segment size is legal EBML streaming and avoids buffering a second complete output solely to patch its size.
@@ -130,7 +130,16 @@ function mkv(tracks: MediaTrackSamples[], options: MediaExportRequestOptions): M
     cluster.push(sample);
   }
   flush();
-  return artifact(options.fileStem, 'mkv', tracks.some((track) => track.selection.kind === 'video') ? 'video/x-matroska' : 'audio/x-matroska', chunks, tracks);
+  return artifact(options.fileStem, webm ? 'webm' : 'mkv', webm ? 'audio/webm' : tracks.some((track) => track.selection.kind === 'video') ? 'video/x-matroska' : 'audio/x-matroska', chunks, tracks);
+}
+function mkv(tracks: MediaTrackSamples[], options: MediaExportRequestOptions): MediaExportArtifact {
+  return matroskaArtifact(tracks, options, false);
+}
+
+/** WebM initialization followed by independent Cluster chunks for MSE playback. */
+export function createOpusWebm(track: MediaTrackSamples, options: MediaExportRequestOptions): MediaExportArtifact {
+  if (track.selection.kind !== 'audio' || track.selection.codec !== 'OPUS') throw new MediaProcessingError('webm.unsupported-track', 'This WebM writer currently accepts exactly one original Opus audio track.', track.selection.id);
+  return matroskaArtifact([track], options, true);
 }
 
 let crcTable: Uint32Array | undefined;

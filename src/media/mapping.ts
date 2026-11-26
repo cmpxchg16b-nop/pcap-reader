@@ -12,6 +12,29 @@ export function normalizeMediaCodec(value: string): MediaCodec | 'telephone-even
   return undefined;
 }
 
+/** Codec choices supported by actual signalling evidence; never presents the full implementation whitelist. */
+export function signallingCodecCandidatesForFlow(flow: RtpFlow, ssrc: string, bindings: MediaBinding[]): MediaCodec[] {
+  const key = fiveTupleKey(flow.fiveTuple);
+  const codecs = new Set<MediaCodec>();
+  for (const binding of bindings) {
+    if (binding.source !== 'automatic' || !binding.protocol || binding.flowKey !== key || binding.ssrc !== ssrc || binding.mediaKind === 'telephone-event') continue;
+    const codec = normalizeMediaCodec(binding.codec);
+    if (codec && codec !== 'telephone-event') codecs.add(codec);
+  }
+  if (codecs.size > 0) return Array.from(codecs).sort();
+
+  // RFC 3551 assigns PT 0/8 statically, so these are observations rather than free-form manual choices.
+  const observedTypes = flow.tracks
+    ? flow.tracks.filter((track) => track.ssrc === ssrc).map((track) => track.payloadType)
+    : flow.payloadTypes;
+  const staticCodecs = new Set<MediaCodec>();
+  for (const payloadType of observedTypes) {
+    if (payloadType === 0) staticCodecs.add('PCMU');
+    else if (payloadType === 8) staticCodecs.add('PCMA');
+  }
+  return Array.from(staticCodecs).sort();
+}
+
 export function trackFromBinding(binding: MediaBinding): MediaTrackSelection | null {
   if (binding.status !== 'automatic' && binding.status !== 'manual') return null;
   const codec = normalizeMediaCodec(binding.codec);

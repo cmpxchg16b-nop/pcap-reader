@@ -1,7 +1,7 @@
 import { FileDataSource } from '../analyzers/types';
 import { extractMediaSamples } from '../media/extract';
 import { createMediaExport } from '../media/exporters';
-import { createFragmentedMp4 } from '../media/mp4';
+import { createMediaPlaybackCandidates } from '../media/playback';
 import { MediaProcessingError } from '../media/types';
 import type { MediaExtractionResult, MediaTaskState } from '../media/types';
 import type { MediaWorkerRequest, MediaWorkerResponse, MediaTaskSummary } from './media-worker-protocol';
@@ -60,13 +60,24 @@ async function run(request: Extract<MediaWorkerRequest, { type: 'start' }>): Pro
   state(request.taskId, 'remuxing');
   const summary = summarize(extraction);
   if (request.operation === 'playback') {
-    const fmp4 = createFragmentedMp4(extraction);
-    const initialization = exactArrayBuffer(fmp4.initialization);
-    post({ taskId: request.taskId, type: 'playback-init', mimeType: fmp4.mimeType, durationMs: fmp4.durationMs, data: initialization }, [initialization]);
-    for (const fragment of fmp4.fragments) {
-      const data = exactArrayBuffer(fragment.data);
-      post({ taskId: request.taskId, type: 'playback-fragment', sequence: fragment.sequence, trackId: fragment.trackId, data }, [data]);
-    }
+    const mode = request.playbackMode ?? (extraction.tracks.some((track) => track.selection.kind === 'video')
+      ? extraction.tracks.some((track) => track.selection.kind === 'audio') ? 'video-audio' : 'video' : 'audio');
+    const candidates = createMediaPlaybackCandidates(extraction, mode);
+    if (candidates.length === 0) throw new MediaProcessingError('playback-no-candidates', 'No container candidate can be created for the selected tracks.');
+    const transfers: ArrayBuffer[] = [];
+    const wireCandidates = candidates.map((candidate) => ({
+      container: candidate.container,
+      mimeType: candidate.mimeType,
+      durationMs: candidate.durationMs,
+      initialization: candidate.initialization ? exactArrayBuffer(candidate.initialization) : undefined,
+      fragments: candidate.fragments.map((fragment) => {
+        const data = exactArrayBuffer(fragment.data);
+        transfers.push(data);
+        return { trackId: fragment.trackId, sequence: fragment.sequence, data };
+      }),
+    }));
+    for (const candidate of wireCandidates) if (candidate.initialization) transfers.push(candidate.initialization);
+    post({ taskId: request.taskId, type: 'playback-candidates', candidates: wireCandidates }, transfers);
   } else {
     if (!request.exportOptions) throw new MediaProcessingError('export-options-missing', 'Export container and track mode are required.');
     const output = createMediaExport(extraction, request.exportOptions);

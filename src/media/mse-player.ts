@@ -1,5 +1,5 @@
-import type { MediaDiagnostic, MediaTaskState } from './types';
-import type { MediaTaskSummary, MediaWorkerResponse, MediaWorkerStart } from '../workers/media-worker-protocol';
+import type { MediaDiagnostic, MediaPlaybackMode, MediaTaskState } from './types';
+import type { MediaPlaybackWireCandidate, MediaTaskSummary, MediaWorkerResponse, MediaWorkerStart } from '../workers/media-worker-protocol';
 
 interface MseCallbacks {
   onState: (state: MediaTaskState) => void;
@@ -22,6 +22,8 @@ export class MsePlaybackSession {
   private fragmentDiagnostics: MediaDiagnostic[] = [];
   private appendedFragments = 0;
   private skippedFragments = 0;
+  private selectedCandidate: MediaPlaybackWireCandidate | null = null;
+  private playbackMode: MediaPlaybackMode = 'video';
   private disposed = false;
   private generation = 0;
 
@@ -32,10 +34,12 @@ export class MsePlaybackSession {
     this.disposed = false;
     const generation = this.generation;
     this.taskId = request.taskId;
+    this.playbackMode = request.playbackMode ?? 'video';
     this.summary = null;
     this.fragmentDiagnostics = [];
     this.appendedFragments = 0;
     this.skippedFragments = 0;
+    this.selectedCandidate = null;
     this.durationMs = 0;
     this.chain = Promise.resolve();
     this.callbacks.onState('checking');
@@ -77,41 +81,55 @@ export class MsePlaybackSession {
 
   private async handle(message: MediaWorkerResponse, generation: number): Promise<void> {
     if (this.disposed || generation !== this.generation) return;
-    if (message.type === 'playback-init') {
+    if (message.type === 'playback-candidates') {
       this.callbacks.onState('checking');
-      if (!MediaSource.isTypeSupported(message.mimeType)) throw new DOMException(`MSE does not support ${message.mimeType}.`, 'NotSupportedError');
-      this.durationMs = message.durationMs;
-      const media = new MediaSource();
-      this.mediaSource = media;
-      this.objectUrl = URL.createObjectURL(media);
-      this.video.src = this.objectUrl;
-      await new Promise<void>((resolve) => media.addEventListener('sourceopen', () => resolve(), { once: true }));
-      if (this.disposed || generation !== this.generation || !this.mediaSource) return;
-      this.sourceBuffer = this.mediaSource.addSourceBuffer(message.mimeType);
-      this.sourceBuffer.mode = 'segments';
-      this.callbacks.onState('appending');
-      await this.append(exactBuffer(message.data), generation);
-      return;
-    }
-    if (message.type === 'playback-fragment') {
-      try {
-        await this.append(exactBuffer(message.data), generation);
-        this.appendedFragments += 1;
-      } catch (error) {
-        this.skippedFragments += 1;
-        this.fragmentDiagnostics.push({
-          severity: 'warning',
-          code: 'mse.fragment-skipped',
-          message: `MSE fragment ${message.sequence} for track ${message.trackId} was skipped; later fragments will still be attempted. ${error instanceof Error ? error.message : String(error)}`,
-          trackId: String(message.trackId),
-        });
+      const supported = message.candidates.filter((item) => MediaSource.isTypeSupported(item.mimeType));
+      if (supported.length === 0) {
+        const mimeTypes = message.candidates.map((item) => item.mimeType).join(' | ') || 'none';
+        throw new DOMException(`No MSE container/MIME candidate is supported: ${mimeTypes}`, 'NotSupportedError');
       }
-      return;
+      const failures: string[] = [];
+      for (const candidate of supported) {
+        this.selectedCandidate = candidate;
+        this.durationMs = candidate.durationMs;
+        this.appendedFragments = 0;
+        this.skippedFragments = 0;
+        try {
+          const media = new MediaSource();
+          this.mediaSource = media;
+          this.objectUrl = URL.createObjectURL(media);
+          this.video.src = this.objectUrl;
+          await new Promise<void>((resolve) => media.addEventListener('sourceopen', () => resolve(), { once: true }));
+          if (this.disposed || generation !== this.generation || !this.mediaSource) return;
+          this.sourceBuffer = this.mediaSource.addSourceBuffer(candidate.mimeType);
+          this.sourceBuffer.mode = 'segments';
+          this.callbacks.onState('appending');
+          if (candidate.initialization) await this.append(exactBuffer(candidate.initialization), generation);
+          for (const fragment of candidate.fragments) await this.appendMediaFragment(fragment, generation);
+          if (candidate.fragments.length > 0 && this.appendedFragments === 0) throw new Error('No media fragment could be appended.');
+          return;
+        } catch (error) {
+          if (this.disposed || generation !== this.generation) return;
+          const detail = error instanceof Error ? error.message : String(error);
+          failures.push(`${candidate.mimeType}: ${detail}`);
+          this.fragmentDiagnostics.push({ severity: 'warning', code: 'mse.candidate-rejected', message: `${candidate.mimeType} was rejected after the initial capability hint; the next candidate will be attempted. ${detail}` });
+          this.releaseMedia();
+        }
+      }
+      throw new Error(`All MSE candidates failed: ${failures.join(' | ')}`);
     }
     if (message.type === 'complete') {
       if (this.disposed || generation !== this.generation) return;
-      if (this.appendedFragments === 0 && this.skippedFragments > 0) throw new Error('No media fragment could be appended; playback is not marked ready.');
-      const summary = { ...message.summary, diagnostics: [...message.summary.diagnostics, ...this.fragmentDiagnostics] };
+      if (this.selectedCandidate?.fragments.length && this.appendedFragments === 0) {
+        throw new Error('No media fragment could be appended; playback is not marked ready.');
+      }
+      const playback = this.selectedCandidate ? {
+        mode: this.playbackMode,
+        container: this.selectedCandidate.container,
+        mimeType: this.selectedCandidate.mimeType,
+        durationMs: this.selectedCandidate.durationMs,
+      } : undefined;
+      const summary = { ...message.summary, playback, diagnostics: [...message.summary.diagnostics, ...this.fragmentDiagnostics] };
       this.summary = summary;
       this.callbacks.onSummary(summary);
       if (this.mediaSource && this.mediaSource.readyState === 'open') {
@@ -121,6 +139,21 @@ export class MsePlaybackSession {
       this.callbacks.onState('ready');
       this.worker?.terminate();
       this.worker = null;
+    }
+  }
+
+  private async appendMediaFragment(fragment: { sequence: number; trackId: number; data: ArrayBuffer }, generation: number): Promise<void> {
+    try {
+      await this.append(exactBuffer(fragment.data), generation);
+      this.appendedFragments += 1;
+    } catch (error) {
+      this.skippedFragments += 1;
+      this.fragmentDiagnostics.push({
+        severity: 'warning',
+        code: 'mse.fragment-skipped',
+        message: `MSE fragment ${fragment.sequence} for track ${fragment.trackId} was skipped; later fragments will still be attempted. ${error instanceof Error ? error.message : String(error)}`,
+        trackId: String(fragment.trackId),
+      });
     }
   }
 
@@ -157,15 +190,10 @@ export class MsePlaybackSession {
     }
   }
 
-  public dispose(notify = true): void {
-    if (notify && !this.disposed) this.callbacks.onState('cancelled');
-    this.disposed = true;
-    this.generation += 1;
-    this.taskId = null;
-    this.worker?.terminate();
-    this.worker = null;
+  private releaseMedia(): void {
     this.sourceBuffer = null;
     this.mediaSource = null;
+    this.selectedCandidate = null;
     this.video.pause();
     if (this.objectUrl) {
       URL.revokeObjectURL(this.objectUrl);
@@ -173,5 +201,15 @@ export class MsePlaybackSession {
     }
     this.video.removeAttribute('src');
     this.video.load();
+  }
+
+  public dispose(notify = true): void {
+    if (notify && !this.disposed) this.callbacks.onState('cancelled');
+    this.disposed = true;
+    this.generation += 1;
+    this.taskId = null;
+    this.worker?.terminate();
+    this.worker = null;
+    this.releaseMedia();
   }
 }
