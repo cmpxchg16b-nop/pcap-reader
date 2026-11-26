@@ -10,3 +10,4 @@ next-env.d.ts
 npm-debug.log*
 /example-data/
 /src/app/remux-probe/page.tsx
+/src/app/h323-display-preview/

@@ -1207,13 +1207,31 @@ pre {
   height: 32px;
 }
 
+.json-tree-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.json-tree-header:hover {
+  background: var(--surface);
+}
+
+.json-tree-header .json-tree-content {
+  min-height: 28px;
+  padding: 5px 0;
+}
+
 .json-tree-content {
   min-width: 0;
   min-height: 32px;
   flex: 1;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.15fr) minmax(0, 1fr);
   align-items: baseline;
-  gap: 12px;
+  column-gap: 16px;
   padding: 7px 0;
   line-height: 1.5;
 }
@@ -1227,7 +1245,6 @@ pre {
 
 .json-tree .json-tree-key {
   min-width: 0;
-  flex: 0 1 36%;
   color: var(--accent-dark);
   font-weight: 600;
   overflow-wrap: anywhere;
@@ -1235,10 +1252,21 @@ pre {
 
 .json-tree .json-tree-value {
   min-width: 0;
-  flex: 1;
   color: var(--ink);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+
+.json-tree .json-tree-raw-value {
+  color: var(--muted);
+}
+
+.json-tree .json-tree-column-heading {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
 }
 
 .json-tree .json-tree-branch-value {

@@ -1,25 +1,13 @@
 import type { H323SignallingEvent, JsonValue } from './types';
 import { normalizeSignallingCodec, staticPayloadTypeForSignallingCodec } from '../media/mapping';
+import {
+  codecForGenericCapabilityIdentifier,
+  formatH264Profile,
+  h264PacketizationMode,
+  h264ParameterName,
+} from './h245-identifiers';
 
-export const H264_GENERIC_CAPABILITY_OID = '0.0.8.241.0.0.1';
-/** ITU H.245 annexes and codec-specific recommendations; unknown identifiers remain opaque evidence. */
-const GENERIC_CAPABILITY_CODECS: Record<string, string> = {
-  [H264_GENERIC_CAPABILITY_OID]: 'H264',
-  '0.0.7.7221.1.1.0': 'G7221',
-  '0.0.8.245.1.1.0': 'AAC',
-  '0.0.8.245.1.1.1': 'AMR',
-  '0.0.8.245.1.1.5': 'AAC',
-  '0.0.8.245.1.1.7': 'L16',
-  '0.0.8.245.1.1.9': 'AMR',
-  '0.0.8.245.1.1.10': 'AMR-WB',
-  '0.0.8.245.1.1.11': 'ILBC',
-  '0.0.8.245.1.1.13': 'CN',
-};
-const H264_PACKETIZATION_MODES: Record<string, number> = {
-  '0.0.8.241.0.0.0.0': 0, // H.241 Annex A / single NAL unit mode
-  '0.0.8.241.0.0.0.1': 1, // RFC 3984 non-interleaved mode
-  '0.0.8.241.0.0.0.2': 2, // RFC 3984 interleaved mode
-};
+export { H264_GENERIC_CAPABILITY_OID } from './h245-identifiers';
 
 export type H323CapabilityMediaKind = 'audio' | 'video' | 'data' | 'telephone-event' | 'unknown';
 
@@ -100,26 +88,14 @@ function parameterValue(value: JsonValue | undefined): string {
   return `${selected[0]}=${JSON.stringify(body)}`;
 }
 
-function h264Profile(value: number): string {
-  const profiles: Array<[number, string]> = [
-    [64, 'Baseline'], [32, 'Main'], [16, 'Extended'], [8, 'High'],
-    [4, 'High10'], [2, 'High4:2:2'], [1, 'High4:4:4'],
-  ];
-  const names = profiles.filter(([bit]) => (value & bit) !== 0).map(([, name]) => name);
-  return names.length > 0 ? `${names.join('|')} (${value})` : String(value);
-}
-
 function genericCapability(value: JsonValue | undefined, mediaKind: H323CapabilityMediaKind, fallback: string): H323MediaCapabilityDescription {
   const body = object(value);
   const identifierChoice = choice(body?.capabilityIdentifier);
   const identifierKind = identifierChoice?.[0];
   const identifier = text(identifierChoice?.[1]);
-  const codec = identifierKind === 'standard' && identifier ? GENERIC_CAPABILITY_CODECS[identifier] ?? fallback : fallback;
+  const codec = identifierKind === 'standard' && identifier ? codecForGenericCapabilityIdentifier(identifier) ?? fallback : fallback;
   const codecParameters: string[] = [];
   if (number(body?.maxBitRate) !== undefined) codecParameters.push(`maxBitRate=${number(body?.maxBitRate)}`);
-  const parameterNames: Record<number, string> = {
-    3: 'customMaxMBPS', 4: 'customMaxFS', 5: 'customMaxDPB', 6: 'customMaxBRandCPB', 41: 'profile', 42: 'level',
-  };
   for (const group of ['collapsing', 'nonCollapsing'] as const) {
     const parameters = Array.isArray(body?.[group]) ? body[group] as JsonValue[] : [];
     for (const item of parameters) {
@@ -130,9 +106,9 @@ function genericCapability(value: JsonValue | undefined, mediaKind: H323Capabili
       const numericValue = typeof rawValue?.[1] === 'number' ? rawValue[1] : undefined;
       const name = standardIdentifier === undefined
         ? `${group}.${identifierValue?.[0] ?? 'unknown'}`
-        : parameterNames[standardIdentifier] ?? `standardParameter${standardIdentifier}`;
+        : h264ParameterName(standardIdentifier) ?? `standardParameter${standardIdentifier}`;
       let rendered = parameterValue(parameter?.parameterValue);
-      if (codec === 'H264' && standardIdentifier === 41 && numericValue !== undefined) rendered = h264Profile(numericValue);
+      if (codec === 'H264' && standardIdentifier === 41 && numericValue !== undefined) rendered = formatH264Profile(numericValue);
       codecParameters.push(`${name}=${rendered}`);
     }
   }
@@ -225,8 +201,9 @@ export function rtpPayloadTypeFromParameters(value: JsonValue | undefined): { pa
   const descriptor = choice(body.payloadDescriptor);
   const descriptorValue = text(descriptor?.[1]);
   const codecParameters: string[] = [];
-  if (descriptor?.[0] === 'oid' && descriptorValue && H264_PACKETIZATION_MODES[descriptorValue] !== undefined) {
-    codecParameters.push(`packetization-mode=${H264_PACKETIZATION_MODES[descriptorValue]}`);
+  const packetizationMode = descriptorValue ? h264PacketizationMode(descriptorValue) : undefined;
+  if (descriptor?.[0] === 'oid' && descriptorValue && packetizationMode !== undefined) {
+    codecParameters.push(`packetization-mode=${packetizationMode}`);
   } else if (descriptor) {
     const raw = typeof descriptor[1] === 'number' ? String(descriptor[1]) : text(descriptor[1]);
     if (raw) codecParameters.push(`mediaPacketization=${descriptor[0]}:${raw}`);

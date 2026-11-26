@@ -93,6 +93,11 @@
     "signalingCalls": "SIP calls",
     "signalingEvents": "Protocol events"
   },
+  "jsonTree": {
+    "key": "Field",
+    "displayValue": "Display value",
+    "rawValue": "Raw value"
+  },
   "analysis": {
     "fileContentUnavailable": "The content of \"{{name}}\" is no longer available. Select it again before analyzing.",
     "unsupportedCapture": "\"{{name}}\" is not a supported pcap or pcapng file.",

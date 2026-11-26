@@ -93,6 +93,11 @@
     "signalingCalls": "SIP 通话",
     "signalingEvents": "协议事件"
   },
+  "jsonTree": {
+    "key": "字段",
+    "displayValue": "显示值",
+    "rawValue": "原始值"
+  },
   "analysis": {
     "fileContentUnavailable": "文件“{{name}}”的内容已不可用，请重新选择该文件后再分析。",
     "unsupportedCapture": "文件“{{name}}”不是受支持的 pcap / pcapng 格式。",
