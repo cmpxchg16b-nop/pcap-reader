@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Box, Button, Chip, Collapse, MenuItem, Stack, TextField } from '@mui/material';
+import { Alert, Box, Button, Chip, Collapse, MenuItem, Stack, TextField, Tooltip } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import { fiveTupleKey } from '../analyzers/types';
 import type { FileDataSource, MediaBinding, RtpFlow, VoIPAnalyzeResult } from '../analyzers/types';
@@ -58,8 +58,33 @@ function mappingKeyForTrack(track: MediaTrackSelection | null, candidates: Signa
 
 function candidateLabel(candidate: SignallingMappingCandidate): string {
   const protocol = candidate.protocol?.toUpperCase() ?? 'RTP';
-  const parameters = candidate.codecParameters.length > 0 ? ` · ${candidate.codecParameters.join(' · ')}` : '';
-  return `PT ${candidate.declaredPayloadType} · ${candidate.codec} · ${protocol}${parameters}`;
+  return `PT ${candidate.declaredPayloadType} · ${candidate.codec} · ${protocol}`;
+}
+
+function candidateParameterEntries(candidate: SignallingMappingCandidate): Array<{ name: string; value: string }> {
+  return candidate.codecParameters.flatMap((parameters) => parameters.split(';')).map((parameter) => parameter.trim()).filter(Boolean)
+    .map((parameter) => {
+      const separator = parameter.indexOf('=');
+      return separator < 0
+        ? { name: parameter, value: '' }
+        : { name: parameter.slice(0, separator).trim(), value: parameter.slice(separator + 1).trim() };
+    });
+}
+
+function candidateDetails(candidate: SignallingMappingCandidate, playbackWarning?: string) {
+  const entries = candidateParameterEntries(candidate);
+  return (
+    <Box sx={{ display: 'grid', gap: 0.5, py: 0.25 }}>
+      <Box sx={{ fontWeight: 600 }}>{candidate.codec}</Box>
+      {entries.map((entry, index) => (
+        <Box key={`${index}:${entry.name}`} sx={{ display: 'grid', gridTemplateColumns: 'max-content minmax(0, 1fr)', gap: 1.5 }}>
+          <Box component="span">{entry.name}</Box>
+          <Box component="span" sx={{ overflowWrap: 'anywhere', textAlign: 'right' }}>{entry.value || '—'}</Box>
+        </Box>
+      ))}
+      {playbackWarning && <Box sx={{ mt: 0.5 }}>{playbackWarning}</Box>}
+    </Box>
+  );
 }
 
 export default function MediaSegmentWorkbench({ projectId, projectName, result, flow, sources, manualBindings, segment, onSaveBindings, onReattachFiles }: MediaSegmentWorkbenchProps) {
@@ -265,8 +290,25 @@ export default function MediaSegmentWorkbench({ projectId, projectName, result, 
           >
             <MenuItem value="">{t(mappingCandidates.length > 0 ? 'mapping.unmapped' : 'mapping.noSignallingCodec')}</MenuItem>
             {mappingCandidates.map((candidate) => (
-              <MenuItem key={candidate.key} value={candidate.key} disabled={!candidate.playable} data-declared-pt={candidate.declaredPayloadType} data-codec={candidate.codec}>
-                {candidateLabel(candidate)}{!candidate.playable ? ` · ${t('mapping.playbackUnsupported')}` : ''}
+              <MenuItem
+                key={candidate.key}
+                value={candidate.key}
+                disabled={!candidate.playable}
+                sx={candidate.playable ? undefined : { '&.Mui-disabled': { pointerEvents: 'auto' } }}
+                data-declared-pt={candidate.declaredPayloadType}
+                data-codec={candidate.codec}
+              >
+                <Tooltip
+                  title={candidateDetails(candidate, candidate.playable ? undefined : t('mapping.playbackUnsupported'))}
+                  followCursor
+                  placement="right"
+                  describeChild
+                  slotProps={{ tooltip: { sx: { maxWidth: 380, p: 1.25 } } }}
+                >
+                  <Box component="span" sx={{ display: 'block', width: '100%', maxWidth: '100%', cursor: 'help' }}>
+                    {candidateLabel(candidate)}
+                  </Box>
+                </Tooltip>
               </MenuItem>
             ))}
           </TextField>
