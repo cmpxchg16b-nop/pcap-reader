@@ -105,6 +105,10 @@ export interface H323MediaSession {
   mediaControlChannel?: string;
   direction: { sourceAddress: string; destinationAddress: string };
   acknowledgement: 'pending' | 'acknowledged' | 'rejected' | 'closed' | 'unknown';
+  /** False for closed or superseded channels; historical sessions are not deleted. */
+  current?: boolean;
+  segmentStart?: number;
+  segmentEnd?: number;
   acknowledgementEvidenceRef?: string;
   closeReason?: string;
   flowKeys: string[];
@@ -436,6 +440,10 @@ function ackParameters(body: Record<string, JsonValue> | undefined): Record<stri
   const selected = selectedChoice(body?.forwardMultiplexAckParameters);
   return selected?.[0] === 'h2250LogicalChannelAckParameters' ? object(selected[1]) : undefined;
 }
+function reverseAckParameters(body: Record<string, JsonValue> | undefined): Record<string, JsonValue> | undefined {
+  const selected = selectedChoice(body?.reverseMultiplexAckParameters);
+  return selected?.[0] === 'h2250LogicalChannelAckParameters' ? object(selected[1]) : undefined;
+}
 function eventMessageBody(event: H323SignallingEvent): Record<string, JsonValue> | undefined {
   const outer = selectedChoice(event.attributes.message);
   const inner = selectedChoice(outer?.[1]);
@@ -490,7 +498,8 @@ function buildMediaSessions(events: H323SignallingEvent[], calls: H323Call[], fl
         acknowledgement: 'pending', flowKeys: [], confidence: call ? 'observed' : 'partial', evidenceRefs: [],
       } satisfies H323MediaSession;
       pushEvidence(session.evidenceRefs, event.id);
-      if (event.messageType !== 'SETUP') {
+      const accepted = ['CALL PROCEEDING', 'ALERTING', 'PROGRESS', 'CONNECT'].includes(event.messageType);
+      if (accepted) {
         session.mediaChannel = transportAddress(h2250?.mediaChannel) ?? session.mediaChannel;
         session.mediaControlChannel = transportAddress(h2250?.mediaControlChannel) ?? session.mediaControlChannel;
         session.declaredPayloadType = number(h2250?.dynamicRTPPayloadType) ?? session.declaredPayloadType;
@@ -500,6 +509,33 @@ function buildMediaSessions(events: H323SignallingEvent[], calls: H323Call[], fl
       sessions.set(id, session);
       pending.set(key, session);
       if (call && !call.mediaSessionIds.includes(id)) call.mediaSessionIds.push(id);
+
+      const reverseParameters = channelParameters(olc, 'reverseLogicalChannelParameters');
+      const reverseChannelNumber = number(olc?.reverseLogicalChannelNumber);
+      if (reverseParameters && reverseChannelNumber !== undefined) {
+        const reverseH2250 = multiplex(reverseParameters);
+        const reverseSelected = dataType(reverseParameters.dataType);
+        const reverseKey = `${call?.id ?? 'unassociated'}:${reverseChannelNumber}:reverse`;
+        const reverseId = stableId('h323-media', `fast-start:${reverseKey}`);
+        const reverseSession = sessions.get(reverseId) ?? {
+          id: reverseId, callId: call?.id, logicalChannelNumber: reverseChannelNumber, mediaKind: reverseSelected.kind, codec: reverseSelected.codec,
+          declaredPayloadType: number(reverseH2250?.dynamicRTPPayloadType), mediaChannel: transportAddress(reverseH2250?.mediaChannel), mediaControlChannel: transportAddress(reverseH2250?.mediaControlChannel),
+          direction: { sourceAddress: event.transport.destinationAddress, destinationAddress: event.transport.sourceAddress },
+          acknowledgement: 'pending', flowKeys: [], confidence: call ? 'observed' : 'partial', evidenceRefs: [],
+        } satisfies H323MediaSession;
+        session.reverseLogicalChannelNumber = reverseChannelNumber;
+        pushEvidence(reverseSession.evidenceRefs, event.id);
+        if (accepted) {
+          reverseSession.mediaChannel = transportAddress(reverseH2250?.mediaChannel) ?? reverseSession.mediaChannel;
+          reverseSession.mediaControlChannel = transportAddress(reverseH2250?.mediaControlChannel) ?? reverseSession.mediaControlChannel;
+          reverseSession.declaredPayloadType = number(reverseH2250?.dynamicRTPPayloadType) ?? reverseSession.declaredPayloadType;
+          reverseSession.acknowledgement = 'acknowledged';
+          reverseSession.acknowledgementEvidenceRef = event.id;
+        }
+        sessions.set(reverseId, reverseSession);
+        pending.set(reverseKey, reverseSession);
+        if (call && !call.mediaSessionIds.includes(reverseId)) call.mediaSessionIds.push(reverseId);
+      }
     }
   }
   for (const event of events.filter((item) => item.layer === 'h245')) {
@@ -531,25 +567,67 @@ function buildMediaSessions(events: H323SignallingEvent[], calls: H323Call[], fl
       sessions.set(session.id, session);
       pending.set(key, session);
       if (call) call.mediaSessionIds.push(session.id);
+
+      const reverseParameters = channelParameters(body, 'reverseLogicalChannelParameters');
+      const reverseChannelNumber = number(body?.reverseLogicalChannelNumber);
+      if (reverseParameters && reverseChannelNumber !== undefined) {
+        const reverseH2250 = multiplex(reverseParameters);
+        const reverseSelected = dataType(reverseParameters.dataType);
+        const reverseKey = `${call?.id ?? 'unassociated'}:${reverseChannelNumber}:reverse`;
+        const reverseSession: H323MediaSession = {
+          id: stableId('h323-media', `${key}:reverse:${reverseChannelNumber}:${event.id}`),
+          callId: call?.id,
+          logicalChannelNumber: reverseChannelNumber,
+          mediaKind: reverseSelected.kind,
+          codec: reverseSelected.codec,
+          declaredPayloadType: number(reverseH2250?.dynamicRTPPayloadType),
+          mediaChannel: transportAddress(reverseH2250?.mediaChannel),
+          mediaControlChannel: transportAddress(reverseH2250?.mediaControlChannel),
+          direction: { sourceAddress: event.transport.destinationAddress, destinationAddress: event.transport.sourceAddress },
+          acknowledgement: 'pending',
+          flowKeys: [],
+          confidence: call ? 'observed' : 'partial',
+          evidenceRefs: [event.id],
+        };
+        session.reverseLogicalChannelNumber = reverseChannelNumber;
+        sessions.set(reverseSession.id, reverseSession);
+        pending.set(reverseKey, reverseSession);
+        if (call) call.mediaSessionIds.push(reverseSession.id);
+      }
       continue;
     }
     const session = pending.get(key) ?? Array.from(sessions.values()).find((item) => item.logicalChannelNumber === channelNumber && (!call || item.callId === call.id));
     if (!session) continue;
     pushEvidence(session.evidenceRefs, event.id);
+    const reverseChannelNumber = number(hints.reverseLogicalChannelNumber) ?? session.reverseLogicalChannelNumber;
+    const reverseSession = reverseChannelNumber !== undefined
+      ? pending.get(`${call?.id ?? 'unassociated'}:${reverseChannelNumber}:reverse`) : undefined;
+    if (reverseSession) pushEvidence(reverseSession.evidenceRefs, event.id);
     if (event.messageType === 'response.openLogicalChannelAck') {
-      const ack = ackParameters(eventMessageBody(event));
+      const body = eventMessageBody(event);
+      const ack = ackParameters(body);
+      const reverseAck = reverseAckParameters(body);
       session.acknowledgement = 'acknowledged';
       session.acknowledgementEvidenceRef = event.id;
-      session.reverseLogicalChannelNumber = number(hints.reverseLogicalChannelNumber);
+      session.reverseLogicalChannelNumber = reverseChannelNumber;
       session.mediaChannel = text(hints.mediaChannel) ?? transportAddress(ack?.mediaChannel) ?? session.mediaChannel;
       session.mediaControlChannel = text(hints.mediaControlChannel) ?? transportAddress(ack?.mediaControlChannel) ?? session.mediaControlChannel;
       session.declaredPayloadType = number(hints.dynamicRTPPayloadType) ?? number(ack?.dynamicRTPPayloadType) ?? session.declaredPayloadType;
+      if (reverseSession && reverseAck) {
+        reverseSession.acknowledgement = 'acknowledged';
+        reverseSession.acknowledgementEvidenceRef = event.id;
+        reverseSession.mediaChannel = transportAddress(reverseAck.mediaChannel) ?? reverseSession.mediaChannel;
+        reverseSession.mediaControlChannel = transportAddress(reverseAck.mediaControlChannel) ?? reverseSession.mediaControlChannel;
+        reverseSession.declaredPayloadType = number(reverseAck.dynamicRTPPayloadType) ?? reverseSession.declaredPayloadType;
+      }
     } else if (event.messageType === 'response.openLogicalChannelReject') {
       session.acknowledgement = 'rejected';
       session.closeReason = text(hints.reason);
+      if (reverseSession) reverseSession.acknowledgement = 'rejected';
     } else if (event.messageType.includes('closeLogicalChannel')) {
       session.acknowledgement = 'closed';
       session.closeReason = text(hints.reason) ?? session.closeReason;
+      if (reverseSession) reverseSession.acknowledgement = 'closed';
     }
   }
   const result = Array.from(sessions.values());
@@ -574,6 +652,38 @@ function buildMediaSessions(events: H323SignallingEvent[], calls: H323Call[], fl
       session.confidence = 'partial';
       issues.push({ code: 'media-association-incomplete', message: 'No RTP flow matches the observed media address.', evidenceRefs: session.evidenceRefs });
     } else session.confidence = wasAcknowledged && session.callId ? 'inferred' : 'partial';
+  }
+  const eventOrder = new Map(events.map((event, index) => [event.id, index]));
+  const eventTime = new Map(events.map((event) => [event.id, event.order.timestamp]));
+  const latestAccepted = new Map<string, { session: H323MediaSession; order: number }>();
+  const channelKey = (session: H323MediaSession) => [
+    session.callId ?? 'unassociated', session.direction.sourceAddress, session.direction.destinationAddress, session.logicalChannelNumber ?? 'unknown',
+  ].join(':');
+  for (const session of result) {
+    const acknowledgementEvidence = session.acknowledgementEvidenceRef ?? session.evidenceRefs[session.evidenceRefs.length - 1];
+    session.segmentStart = eventTime.get(acknowledgementEvidence) ?? eventTime.get(session.evidenceRefs[0]) ?? 0;
+    const closeTimes = session.evidenceRefs.filter((id) => {
+      const event = events.find((candidate) => candidate.id === id);
+      return event?.messageType.includes('closeLogicalChannel');
+    }).map((id) => eventTime.get(id) ?? Number.MAX_SAFE_INTEGER);
+    if (closeTimes.length > 0) session.segmentEnd = Math.min(...closeTimes);
+    const acknowledged = session.acknowledgement === 'acknowledged'
+      || (session.acknowledgement === 'closed' && session.acknowledgementEvidenceRef !== undefined);
+    if (!acknowledged) continue;
+    const order = eventOrder.get(acknowledgementEvidence) ?? -1;
+    const key = channelKey(session);
+    if ((latestAccepted.get(key)?.order ?? -1) <= order) latestAccepted.set(key, { session, order });
+  }
+  for (const session of result) {
+    const laterStarts = result.filter((candidate) => channelKey(candidate) === channelKey(session)
+      && (candidate.segmentStart ?? 0) > (session.segmentStart ?? 0))
+      .map((candidate) => candidate.segmentStart!)
+      .filter((start) => Number.isFinite(start));
+    if (laterStarts.length > 0) session.segmentEnd = Math.min(session.segmentEnd ?? Math.min(...laterStarts), ...laterStarts);
+  }
+  for (const session of result) {
+    session.current = session.acknowledgement !== 'closed' && session.acknowledgement !== 'rejected'
+      && latestAccepted.get(channelKey(session))?.session === session;
   }
   return result.sort((a, b) => a.id.localeCompare(b.id));
 }
@@ -620,6 +730,11 @@ function mediaBindings(sessions: H323MediaSession[], flows: RtpFlow[]): MediaBin
         source: 'automatic',
         status,
         protocol: 'h323',
+        negotiation: session.acknowledgement === 'rejected' ? 'rejected' : wasAcknowledged ? 'accepted' : 'proposed',
+        current: session.current,
+        segmentId: session.id,
+        segmentStart: session.segmentStart,
+        segmentEnd: session.segmentEnd,
         reviewReason,
         callId: session.callId,
         mediaSessionId: session.id,
@@ -762,7 +877,8 @@ export function restoreManualBindings(bindings: MediaBinding[], flows: RtpFlow[]
   return bindings.map((binding) => {
     if (binding.source !== 'manual') return binding;
     const callContextValid = !binding.callId || observedBindings.some((observed) => observed.flowKey === binding.flowKey
-      && observed.ssrc === binding.ssrc && observed.callId === binding.callId && observed.status !== 'unknown' && observed.status !== 'stale');
+      && observed.ssrc === binding.ssrc && observed.callId === binding.callId && observed.status !== 'unknown' && observed.status !== 'stale'
+      && (binding.segmentId === undefined || observed.segmentId === binding.segmentId));
     const valid = binding.inputSnapshot === inputSnapshot && flowKeys.has(binding.flowKey) && callContextValid;
     return { ...binding, status: valid ? 'manual' : 'stale', reviewReason: valid ? undefined : 'stale-input' };
   });

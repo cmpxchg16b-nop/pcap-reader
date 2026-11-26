@@ -319,9 +319,9 @@
   },
   "mapping": {
     "actualPt": "实际 RTP PT",
-    "codec": "信令编码候选",
-    "codecEvidence": "候选仅来自当前信令；静态 PT 0／8 按 RTP 标准映射。",
-    "noSignallingCodec": "无信令编码候选（不猜测）",
+    "codec": "信令 PT 映射候选",
+    "codecEvidence": "将实际 RTP PT 映射到 Answer／OLCAck 已接受的声明 PT；编码和打包参数随候选确定。",
+    "noSignallingCodec": "无已接受的信令 PT 映射候选（不猜测）",
     "unmapped": "未映射（不尝试解码）",
     "noEvent": "无 telephone-event",
     "apply": "应用并保存映射",
@@ -332,6 +332,9 @@
     "showManual": "显示映射与人工修正",
     "hideManual": "收起映射设置",
     "reviewCandidate": "核对并确认候选映射",
+    "segment": "媒体段 {{index}}",
+    "currentSegment": "当前协商段",
+    "historicalSegment": "历史协商段",
     "reasons": {
       "pt-mismatch": "信令声明 PT 与实际 RTP PT 不一致",
       "multiple-flow-candidates": "存在多个同样可信的 flow 候选",

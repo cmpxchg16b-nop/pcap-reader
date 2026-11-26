@@ -6,6 +6,8 @@ import { DefaultVoIPAnalyzer } from '../src/analyzers/DefaultVoIPAnalyzer';
 import { buildH323Business, restoreManualBindings } from '../src/analyzers/h323-business';
 import { FileDataSource, fiveTupleKey } from '../src/analyzers/types';
 import type { H323SignallingEvent, MediaBinding, VoIPAnalyzeResult } from '../src/analyzers/types';
+import { defaultTrackForFlow, signallingMappingCandidatesForFlow } from '../src/media/mapping';
+import { collectMediaSegments } from '../src/media/segments';
 
 const analyzer = new DefaultVoIPAnalyzer();
 async function analyze(name: string): Promise<VoIPAnalyzeResult> {
@@ -204,4 +206,129 @@ test('manual bindings become stale instead of moving to another flow or input sn
   assert.equal(restoreManualBindings([binding], [resultFlow], 'snapshot-a')[0].status, 'manual');
   assert.equal(restoreManualBindings([binding], [resultFlow], 'snapshot-b')[0].status, 'stale');
   assert.equal(restoreManualBindings([binding], [], 'snapshot-a')[0].status, 'stale');
+});
+
+
+test('H323 mapping candidates require OLCAck and preserve the declared static PT', async () => {
+  const result = await analyze('h323-slow-start.pcap');
+  const flow = structuredClone(result.media.rtpFlows[0]);
+  flow.fiveTuple.destinationAddress = '192.168.1.224';
+  flow.fiveTuple.destinationPort = 41053;
+  const accepted = buildH323Business(result.signalling.h323.events, [flow]);
+  const candidates = signallingMappingCandidatesForFlow(flow, flow.ssrcs[0], accepted.bindings);
+  assert.deepEqual(candidates.map((candidate) => [candidate.declaredPayloadType, candidate.codec, candidate.protocol]), [[8, 'PCMA', 'h323']]);
+
+  const proposedEvents = result.signalling.h323.events.filter((event) => event.messageType !== 'response.openLogicalChannelAck');
+  const proposed = buildH323Business(proposedEvents, [flow]);
+  assert.ok(proposed.bindings.every((binding) => binding.negotiation === 'proposed'));
+  assert.deepEqual(signallingMappingCandidatesForFlow(flow, flow.ssrcs[0], proposed.bindings, false), []);
+});
+
+test('Fast Start repeated in a release is not treated as acceptance', async () => {
+  const result = await analyze('h323-fast-start.pcap');
+  const setup = result.signalling.h323.events.find((event) => event.messageType === 'SETUP')!;
+  const release = cloneAt(setup, 'fast-start-release', 1);
+  release.messageType = 'RELEASE COMPLETE';
+  const flow = structuredClone(result.media.rtpFlows[0]);
+  flow.fiveTuple.destinationAddress = '192.168.1.224';
+  flow.fiveTuple.destinationPort = 41053;
+  for (const event of [setup, release]) {
+    for (const detail of (event.correlationHints.fastStart ?? []) as any[]) {
+      detail.openLogicalChannel.forwardLogicalChannelParameters.multiplexParameters[1].mediaChannel = ['unicastAddress', ['iPAddress', { network: { $octets: 'c0a801e0' }, tsapIdentifier: 41053 }]];
+    }
+  }
+  const business = buildH323Business([setup, release], [flow]);
+  assert.equal(business.mediaSessions[0].acknowledgement, 'pending');
+  assert.ok(business.bindings.every((binding) => binding.negotiation === 'proposed'));
+  assert.deepEqual(signallingMappingCandidatesForFlow(flow, flow.ssrcs[0], business.bindings, false), []);
+});
+
+test('OLC and OLCAck keep reverse channel codec, address and dynamic PT independent', async () => {
+  const result = await analyze('h323-slow-start.pcap');
+  const events = structuredClone(result.signalling.h323.events);
+  const olc = events.find((event) => event.messageType === 'request.openLogicalChannel')!;
+  const olcBody = (olc.attributes.message as any)[1][1];
+  olcBody.reverseLogicalChannelNumber = 102;
+  olcBody.reverseLogicalChannelParameters = {
+    dataType: ['audioData', ['g711Ulaw64k', 20]],
+    multiplexParameters: ['h2250LogicalChannelParameters', {
+      dynamicRTPPayloadType: 107,
+      mediaChannel: ['unicastAddress', ['iPAddress', { network: { $octets: 'c0a80193' }, tsapIdentifier: 42000 }]],
+    }],
+  };
+  const ack = events.find((event) => event.messageType === 'response.openLogicalChannelAck')!;
+  const ackBody = (ack.attributes.message as any)[1][1];
+  ackBody.reverseMultiplexAckParameters = ['h2250LogicalChannelAckParameters', {
+    dynamicRTPPayloadType: 107,
+    mediaChannel: ['unicastAddress', ['iPAddress', { network: { $octets: 'c0a80193' }, tsapIdentifier: 42000 }]],
+  }];
+  ack.correlationHints.reverseLogicalChannelNumber = 102;
+
+  const forward = structuredClone(result.media.rtpFlows[0]);
+  forward.fiveTuple.destinationAddress = '192.168.1.224';
+  forward.fiveTuple.destinationPort = 41053;
+  const reverse = structuredClone(result.media.rtpFlows[0]);
+  reverse.id = 'reverse-flow';
+  reverse.fiveTuple.destinationAddress = '192.168.1.147';
+  reverse.fiveTuple.destinationPort = 42000;
+  reverse.payloadTypes = [107];
+  reverse.tracks = reverse.tracks?.map((track) => ({ ...track, payloadType: 107 }));
+  const business = buildH323Business(events, [forward, reverse]);
+  assert.equal(business.mediaSessions.length, 2);
+  const reverseSession = business.mediaSessions.find((session) => session.logicalChannelNumber === 102)!;
+  assert.equal(reverseSession.acknowledgement, 'closed');
+  assert.ok(reverseSession.acknowledgementEvidenceRef);
+  assert.equal(reverseSession.mediaChannel, '192.168.1.147:42000');
+  assert.equal(reverseSession.declaredPayloadType, 107);
+  const reverseBinding = business.bindings.find((binding) => binding.mediaSessionId === reverseSession.id)!;
+  assert.equal(reverseBinding.actualPayloadType, 107);
+  assert.equal(reverseBinding.codec, 'g711Ulaw64k');
+  assert.equal(reverseBinding.negotiation, 'accepted');
+  const candidates = signallingMappingCandidatesForFlow(reverse, reverse.ssrcs[0], business.bindings);
+  assert.deepEqual(candidates.map((candidate) => [candidate.declaredPayloadType, candidate.codec, candidate.protocol]), [[107, 'PCMU', 'h323']]);
+});
+
+
+test('a later OLC creates a new current media segment without deleting the closed historical segment', async () => {
+  const result = await analyze('h323-slow-start.pcap');
+  const events = structuredClone(result.signalling.h323.events);
+  const originalOlc = events.find((event) => event.messageType === 'request.openLogicalChannel')!;
+  const originalAck = events.find((event) => event.messageType === 'response.openLogicalChannelAck')!;
+  const newOlc = cloneAt(originalOlc, 'reopen-h264-olc', 100);
+  const newAck = cloneAt(originalAck, 'reopen-h264-olc-ack', 120);
+  const olcBody = (newOlc.attributes.message as any)[1][1];
+  olcBody.forwardLogicalChannelParameters.dataType = ['videoData', ['h264VideoCapability', {}]];
+  olcBody.forwardLogicalChannelParameters.multiplexParameters[1].dynamicRTPPayloadType = 111;
+  olcBody.forwardLogicalChannelParameters.multiplexParameters[1].mediaChannel = ['unicastAddress', ['iPAddress', { network: { $octets: 'c0a801e0' }, tsapIdentifier: 42001 }]];
+  newOlc.correlationHints.codec = 'h264VideoCapability';
+  newOlc.correlationHints.dynamicRTPPayloadType = 111;
+  newOlc.correlationHints.mediaChannel = '192.168.1.224:42001';
+  const ackBody = (newAck.attributes.message as any)[1][1];
+  ackBody.forwardMultiplexAckParameters[1].dynamicRTPPayloadType = 111;
+  ackBody.forwardMultiplexAckParameters[1].mediaChannel = ['unicastAddress', ['iPAddress', { network: { $octets: 'c0a801e0' }, tsapIdentifier: 42001 }]];
+  newAck.correlationHints.dynamicRTPPayloadType = 111;
+  newAck.correlationHints.mediaChannel = '192.168.1.224:42001';
+  events.push(newOlc, newAck);
+
+  const audio = structuredClone(result.media.rtpFlows[0]);
+  audio.fiveTuple.destinationAddress = '192.168.1.224';
+  audio.fiveTuple.destinationPort = 41053;
+  const video = structuredClone(result.media.rtpFlows[0]);
+  video.id = 'h264-reopen-flow';
+  video.fiveTuple.destinationAddress = '192.168.1.224';
+  video.fiveTuple.destinationPort = 42001;
+  video.payloadTypes = [111];
+  video.tracks = video.tracks?.map((track) => ({ ...track, payloadType: 111 }));
+  const business = buildH323Business(events, [audio, video]);
+  assert.equal(business.mediaSessions.length, 2);
+  const current = business.mediaSessions.find((session) => session.current === true)!;
+  assert.equal(current.codec, 'h264VideoCapability');
+  assert.equal(current.acknowledgement, 'acknowledged');
+  assert.ok(business.mediaSessions.some((session) => session.current === false && session.acknowledgement === 'closed'));
+  assert.equal(defaultTrackForFlow(video, video.ssrcs[0], business.bindings)?.codec, 'H264');
+  assert.equal(defaultTrackForFlow(audio, audio.ssrcs[0], business.bindings)?.codec, 'PCMA');
+  const segments = collectMediaSegments(business.bindings);
+  assert.equal(segments.length, 2);
+  assert.ok(segments[0].endTimestampExclusive !== undefined);
+  assert.ok((segments[1].startTimestamp ?? 0) > (segments[0].startTimestamp ?? 0));
 });

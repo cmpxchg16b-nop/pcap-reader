@@ -53,7 +53,7 @@ export default function MediaTaskPanel({ sources, selection, fileStem, onReattac
 
   useEffect(() => {
     setMode(selection.tracks.some((track) => track.kind === 'video') ? 'video' : 'audio');
-    setPlaybackMode((current) => tracksForPlaybackMode(selection, current).length > 0 ? current : preferredPlaybackMode(selection));
+    setPlaybackMode(preferredPlaybackMode(selection));
   }, [signature]);
   useEffect(() => {
     const video = videoRef.current;

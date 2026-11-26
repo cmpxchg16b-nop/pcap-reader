@@ -38,8 +38,13 @@ interface ParsedSdp {
 
 interface ResolvedMedia extends SdpMedia {
   callId: string;
+  transactionId: string;
   evidenceRefs: string[];
   negotiated: boolean;
+  current: boolean;
+  segmentId: string;
+  segmentStart: number;
+  segmentEnd?: number;
 }
 
 interface ObservationCandidate {
@@ -206,16 +211,43 @@ function resolveNegotiations(call: SipCall): ResolvedMedia[] {
       const selectedPayloads = answered
         ? offered.payloads.filter((payload) => answered.payloads.some((item) => item.payloadType === payload.payloadType))
         : offered.payloads;
+      const acceptedMessage = answer ?? offer;
+      const parsedStart = Date.parse(acceptedMessage.message.timestamp ?? call.startedAt);
       const common = {
         callId: call.callId,
+        transactionId: offer.message.id,
         evidenceRefs: answer ? [offer.message.id, answer.message.id] : [offer.message.id],
         negotiated: answer !== undefined,
+        current: false,
+        segmentId: stableId('sip-segment', `${call.callId}:${offer.message.id}`),
+        segmentStart: Number.isFinite(parsedStart) ? parsedStart : 0,
       };
       resolved.push({ ...offered, ...common, payloads: selectedPayloads });
       if (answered) resolved.push({ ...answered, ...common, payloads: answered.payloads });
     }
   }
-  return resolved;
+  const transactionOrder = new Map<string, number>();
+  const transactionStarts = new Map<string, number>();
+  const latestAccepted = new Map<number, { transactionId: string; order: number }>();
+  for (const media of resolved) {
+    if (!transactionOrder.has(media.transactionId)) {
+      transactionOrder.set(media.transactionId, transactionOrder.size);
+      transactionStarts.set(media.transactionId, media.segmentStart);
+    }
+    const order = transactionOrder.get(media.transactionId)!;
+    if (media.negotiated && (latestAccepted.get(media.index)?.order ?? -1) <= order) {
+      latestAccepted.set(media.index, { transactionId: media.transactionId, order });
+    }
+  }
+  return resolved.map((media) => {
+    const order = transactionOrder.get(media.transactionId)!;
+    const nextStart = transactionStarts.get(Array.from(transactionOrder.entries()).find(([, value]) => value === order + 1)?.[0] ?? '');
+    return {
+      ...media,
+      current: media.negotiated && latestAccepted.get(media.index)?.transactionId === media.transactionId,
+      segmentEnd: nextStart !== undefined && nextStart > media.segmentStart ? nextStart : undefined,
+    };
+  });
 }
 
 function observations(flow: RtpFlow): RtpTrackObservation[] {
@@ -257,10 +289,15 @@ function makeBinding(
     ? 'needs-review' : status;
   const finalReason = finalStatus === status ? reviewReason : normalized ? reviewReason : candidate.payload?.mapped ? 'unsupported-codec' : 'unmapped-dynamic-pt';
   return {
-    id: stableId('media-binding', ['sip', media.callId, media.index, flowKey, candidate.observation.ssrc, declaredPayloadType ?? '', actualPayloadType, mediaKind, codec].join(':')),
+    id: stableId('media-binding', ['sip', media.callId, media.segmentId, media.index, flowKey, candidate.observation.ssrc, declaredPayloadType ?? '', actualPayloadType, mediaKind, codec].join(':')),
     source: finalStatus === 'unknown' ? 'unknown' : 'automatic',
     status: finalStatus,
     protocol: 'sip',
+    negotiation: media.negotiated ? 'accepted' : 'proposed',
+    current: media.current,
+    segmentId: media.segmentId,
+    segmentStart: media.segmentStart,
+    segmentEnd: media.segmentEnd,
     reviewReason: finalReason,
     callId: media.callId,
     mediaSessionId: stableId('sip-media', `${media.callId}:${media.evidenceRefs.join(',')}:${media.index}`),
@@ -268,6 +305,7 @@ function makeBinding(
     ssrc: candidate.observation.ssrc,
     mediaKind,
     codec,
+    codecParameters: candidate.payload?.fmtp ?? [],
     declaredPayloadType,
     actualPayloadType,
     actualPayloadTypes: flow.payloadTypes,
@@ -281,7 +319,8 @@ function candidatesForMedia(media: ResolvedMedia, flow: RtpFlow): ObservationCan
     .filter((observation) => observation.payloadType === payload.payloadType)
     .map((observation) => ({ observation, payload })));
   if (candidates.length > 0) return candidates;
-  return available.map((observation) => ({ observation, payload: media.payloads.length === 1 ? media.payloads[0] : undefined }));
+  const declaredPayloads: Array<SdpPayload | undefined> = media.payloads.length > 0 ? media.payloads : [undefined];
+  return available.flatMap((observation) => declaredPayloads.map((payload) => ({ observation, payload })));
 }
 
 function bindResolvedMedia(media: ResolvedMedia, flows: RtpFlow[]): MediaBinding[] {
@@ -301,7 +340,8 @@ function bindResolvedMedia(media: ResolvedMedia, flows: RtpFlow[]): MediaBinding
       const isExact = candidate.payload !== undefined && candidate.observation.payloadType === candidate.payload.payloadType;
       let status: MediaBinding['status'] = 'automatic';
       let reason: MediaBindingReviewReason | undefined;
-      if (!addressKnown) { status = 'needs-review'; reason = 'missing-media-address'; }
+      if (!media.negotiated) { status = 'needs-review'; reason = 'missing-acknowledgement'; }
+      else if (!addressKnown) { status = 'needs-review'; reason = 'missing-media-address'; }
       else if (matched.length > 1) { status = 'needs-review'; reason = 'multiple-flow-candidates'; }
       else if (!isExact) { status = 'needs-review'; reason = candidate.payload ? 'pt-mismatch' : 'multiple-track-candidates'; }
       else if (distinctPayloads.size > 1) { status = 'needs-review'; reason = 'multiple-track-candidates'; }

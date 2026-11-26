@@ -3,6 +3,7 @@ import type { AnalysisProgress, AnalysisProgressListener } from '../analyzers/pr
 import { compareProtocolEvents, FileContentUnavailableError, FileDataSource } from '../analyzers/types';
 import { buildH323Business } from '../analyzers/h323-business';
 import { buildSipMediaBindings } from '../analyzers/sip-media';
+import { collectMediaSegments } from '../media/segments';
 import type { DataSource, VoIPAnalyzeResult } from '../analyzers/types';
 import { DiagnosticCollector } from './diagnostics';
 import { CaptureParseError } from './errors';
@@ -98,6 +99,7 @@ export async function analyzeCaptureSources(
   const business = buildH323Business(h323.events, rtp.flows);
   const bindings = [...buildSipMediaBindings(calls, rtp.flows), ...business.bindings]
     .sort((left, right) => left.id.localeCompare(right.id));
+  const mediaSegments = collectMediaSegments(bindings);
   progress.flows = rtp.flows.length;
   progress.phase = 'complete';
   emit();
@@ -105,7 +107,7 @@ export async function analyzeCaptureSources(
     sourceIds: dataSources.map((source) => source.id),
     synthetic: false,
     signalling: { sip: { calls }, h323: { events: h323.events, business } },
-    media: { rtpFlows: rtp.flows, packetEvents, bindings },
+    media: { rtpFlows: rtp.flows, packetEvents, bindings, mediaSegments },
     diagnostics: diagnostics.finish(),
     coverage: {
       h323EventsComplete: h323.complete,

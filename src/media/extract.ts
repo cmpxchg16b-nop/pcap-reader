@@ -190,6 +190,7 @@ export async function extractMediaSamples(
       if (!wantedStreams.has(key)) continue;
       if (selection.startTimestamp !== undefined && packet.timestamp < selection.startTimestamp) continue;
       if (selection.endTimestamp !== undefined && packet.timestamp > selection.endTimestamp) continue;
+      if (selection.endTimestampExclusive !== undefined && packet.timestamp >= selection.endTimestampExclusive) continue;
       matchedPacketCount += 1;
       const isTrack = trackByStream.get(key)?.some((track) => track.payloadType === parsed.header!.payloadType) ?? false;
       const isEvent = eventByStream.get(key)?.some((event) => event.payloadType === parsed.header!.payloadType) ?? false;

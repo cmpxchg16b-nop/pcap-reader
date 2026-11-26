@@ -4,8 +4,9 @@ import { DefaultVoIPAnalyzer } from '../src/analyzers/DefaultVoIPAnalyzer';
 import { buildSipMediaBindings } from '../src/analyzers/sip-media';
 import { FileDataSource, fiveTupleKey } from '../src/analyzers/types';
 import type { RtpFlow, SignallingMessage, SipCall } from '../src/analyzers/types';
-import { defaultTrackForFlow, signallingCodecCandidatesForFlow, trackFromBinding } from '../src/media/mapping';
+import { defaultTrackForFlow, signallingCodecCandidatesForFlow, signallingMappingCandidatesForFlow, trackFromBinding } from '../src/media/mapping';
 import { extractMediaSamples } from '../src/media/extract';
+import { bindingsForSegment, collectMediaSegments } from '../src/media/segments';
 import { baseTime, client, pcap, server, sip, udpFrame } from './fixture-builder';
 import { audioFlow, audioSsrc, h264PcmaPackets, telephoneEventPackets, videoFlow, videoSsrc } from './media-fixture-builder';
 
@@ -154,6 +155,8 @@ test('real SIP H264 and PCMA packets are automatically playable through the extr
   const source = new FileDataSource('sip-media', 'sip-media.pcap', bytes.length, new Date(0).toISOString(), new Date(0).toISOString(), new File([new Uint8Array(bytes)], 'sip-media.pcap'));
   const result = await new DefaultVoIPAnalyzer().analyze([source]);
   assert.equal(result.media.bindings.length, 2);
+  assert.equal(result.media.mediaSegments?.length, 1);
+  assert.deepEqual(result.media.mediaSegments?.[0].bindingIds.slice().sort(), result.media.bindings.map((binding) => binding.id).sort());
   assert.ok(result.media.bindings.every((binding) => binding.status === 'automatic'));
   const tracks = result.media.bindings.map(trackFromBinding);
   assert.ok(tracks.every(Boolean));
@@ -202,4 +205,95 @@ test('codec candidates come from current signalling rather than the supported-co
   const eventOnly = { ...automatic[0], id: 'event-only', mediaKind: 'telephone-event' as const, codec: 'telephone-event' };
   assert.deepEqual(signallingCodecCandidatesForFlow(flow, hex(videoSsrc), [eventOnly]), []);
   assert.deepEqual(signallingCodecCandidatesForFlow(makeFlow('audio'), hex(audioSsrc), []), ['PCMA']);
+});
+
+
+test('multiple declared H264 PTs retain their codec when actual RTP uses another PT', () => {
+  const declarations = `106 107 108\r\na=rtpmap:106 H264/90000\r\na=fmtp:106 level-asymmetry-allowed=1;profile-level-id=42801f; packetization-mode=1\r\na=rtpmap:107 H264/90000\r\na=fmtp:107 level-asymmetry-allowed=1;profile-level-id=42801f; packetization-mode=0\r\na=rtpmap:108 H264/90000\r\na=fmtp:108 level-asymmetry-allowed=1;profile-level-id=640028; packetization-mode=1`;
+  const flow = makeFlow();
+  const bindings = buildSipMediaBindings([makeCall(
+    sdp('video', videoFlow.sourcePort, client, declarations),
+    sdp('video', videoFlow.destinationPort, server, declarations),
+  )], [flow]);
+  assert.equal(bindings.length, 3);
+  assert.deepEqual(bindings.map((binding) => binding.declaredPayloadType).sort((a, b) => (a ?? -1) - (b ?? -1)), [106, 107, 108]);
+  assert.ok(bindings.every((binding) => binding.status === 'needs-review' && binding.actualPayloadType === 111));
+  assert.ok(bindings.every((binding) => binding.codec === 'H264'));
+  assert.deepEqual(signallingCodecCandidatesForFlow(flow, hex(videoSsrc), bindings), ['H264']);
+  const candidates = signallingMappingCandidatesForFlow(flow, hex(videoSsrc), bindings);
+  assert.deepEqual(candidates.map((candidate) => candidate.declaredPayloadType), [106, 107, 108]);
+  assert.equal(candidates[0].codecParameters.some((value) => value.includes('packetization-mode=1')), true);
+  assert.equal(candidates[1].codecParameters.some((value) => value.includes('packetization-mode=0')), true);
+  assert.equal(candidates[2].codecParameters.some((value) => value.includes('profile-level-id=640028')), true);
+});
+
+
+test('mapping candidates use only the accepted answer subset, not the original offer or an offer-only proposal', () => {
+  const offerDeclarations = `106 107 108\r\na=rtpmap:106 H264/90000\r\na=fmtp:106 level-asymmetry-allowed=1;profile-level-id=42801f; packetization-mode=1\r\na=rtpmap:107 H264/90000\r\na=fmtp:107 level-asymmetry-allowed=1;profile-level-id=42801f; packetization-mode=0\r\na=rtpmap:108 H264/90000\r\na=fmtp:108 level-asymmetry-allowed=1;profile-level-id=640028; packetization-mode=1`;
+  const answer106 = `106\r\na=rtpmap:106 H264/90000\r\na=fmtp:106 level-asymmetry-allowed=1;profile-level-id=42801f; packetization-mode=1`;
+  const call = makeCall(
+    sdp('video', videoFlow.sourcePort, client, offerDeclarations),
+    sdp('video', videoFlow.destinationPort, server, answer106),
+  );
+  const flow = makeFlow();
+  flow.payloadTypes = [96];
+  flow.tracks = flow.tracks?.map((track) => ({ ...track, payloadType: 96 }));
+  const accepted = buildSipMediaBindings([call], [flow]);
+  assert.deepEqual(accepted.map((binding) => binding.declaredPayloadType), [106]);
+  assert.equal(accepted[0].negotiation, 'accepted');
+  assert.equal(accepted[0].actualPayloadType, 96);
+  const candidates = signallingMappingCandidatesForFlow(flow, hex(videoSsrc), accepted);
+  assert.deepEqual(candidates.map((candidate) => candidate.declaredPayloadType), [106]);
+  assert.ok(candidates[0].codecParameters.some((value) => value.includes('packetization-mode=1')));
+
+  const offerOnly = { ...call, messages: [call.messages[0]] };
+  const proposed = buildSipMediaBindings([offerOnly], [flow]);
+  assert.ok(proposed.every((binding) => binding.negotiation === 'proposed'));
+  assert.deepEqual(signallingMappingCandidatesForFlow(flow, hex(videoSsrc), proposed), []);
+});
+
+
+test('re-INVITE creates independent negotiation segments for adding and closing video', () => {
+  const call = makeCall(
+    sdp('audio', audioFlow.sourcePort, client, '8\r\na=rtpmap:8 PCMA/8000'),
+    sdp('audio', audioFlow.destinationPort, server, '8\r\na=rtpmap:8 PCMA/8000'),
+  );
+  const flows = [makeFlow('audio'), makeFlow('video')];
+  const avOffer = `v=0\r\no=- 1 2 IN IP4 ${client}\r\ns=test\r\nc=IN IP4 ${client}\r\nm=audio ${audioFlow.sourcePort} RTP/AVP 8\r\na=rtpmap:8 PCMA/8000\r\nm=video ${videoFlow.sourcePort} RTP/AVP 111\r\na=rtpmap:111 H264/90000\r\n`;
+  const avAnswer = `v=0\r\no=- 1 2 IN IP4 ${server}\r\ns=test\r\nc=IN IP4 ${server}\r\nm=audio ${audioFlow.destinationPort} RTP/AVP 8\r\na=rtpmap:8 PCMA/8000\r\nm=video ${videoFlow.destinationPort} RTP/AVP 111\r\na=rtpmap:111 H264/90000\r\n`;
+  const offer2 = message('reinvite-offer', true, avOffer);
+  const answer2 = message('reinvite-answer', false, avAnswer, true);
+  offer2.timestamp = new Date(baseTime + 1000).toISOString();
+  answer2.timestamp = new Date(baseTime + 1100).toISOString();
+  offer2.sequence = 3;
+  answer2.sequence = 4;
+  offer2.headers.CSeq = '2 INVITE';
+  answer2.headers.CSeq = '2 INVITE';
+  call.messages.push(offer2, answer2);
+
+  const added = buildSipMediaBindings([call], flows);
+  const current = added.filter((binding) => binding.current === true);
+  assert.deepEqual(current.map((binding) => binding.mediaKind).sort(), ['audio', 'video']);
+  assert.ok(current.every((binding) => binding.status === 'automatic'));
+  const addedSegments = collectMediaSegments(added);
+  assert.equal(addedSegments.length, 2);
+  assert.equal(addedSegments[0].endTimestampExclusive, baseTime + 1100);
+  assert.deepEqual(bindingsForSegment(added, addedSegments[1]).map((binding) => binding.mediaKind).sort(), ['audio', 'video']);
+
+  const closeOffer = `v=0\r\no=- 1 3 IN IP4 ${client}\r\ns=test\r\nc=IN IP4 ${client}\r\nm=audio ${audioFlow.sourcePort} RTP/AVP 8\r\na=rtpmap:8 PCMA/8000\r\nm=video ${videoFlow.sourcePort} RTP/AVP 111\r\na=rtpmap:111 H264/90000\r\n`;
+  const closeAnswer = `v=0\r\no=- 1 3 IN IP4 ${server}\r\ns=test\r\nc=IN IP4 ${server}\r\nm=audio ${audioFlow.destinationPort} RTP/AVP 8\r\na=rtpmap:8 PCMA/8000\r\nm=video 0 RTP/AVP 111\r\na=rtpmap:111 H264/90000\r\n`;
+  const offer3 = message('reinvite-close-offer', true, closeOffer);
+  const answer3 = message('reinvite-close-answer', false, closeAnswer, true);
+  offer3.timestamp = new Date(baseTime + 2000).toISOString();
+  answer3.timestamp = new Date(baseTime + 2100).toISOString();
+  offer3.sequence = 5;
+  answer3.sequence = 6;
+  offer3.headers.CSeq = '3 INVITE';
+  answer3.headers.CSeq = '3 INVITE';
+  call.messages.push(offer3, answer3);
+
+  const closed = buildSipMediaBindings([call], flows);
+  assert.deepEqual(closed.filter((binding) => binding.current === true).map((binding) => binding.mediaKind), ['audio']);
+  assert.ok(closed.some((binding) => binding.mediaKind === 'video' && binding.current === false));
+  assert.equal(collectMediaSegments(closed).length, 3);
 });

@@ -10,6 +10,7 @@ export interface MediaTrackSelection {
   ssrc: string;
   payloadType: number;
   declaredPayloadType?: number;
+  codecParameters?: string[];
   kind: PlayableMediaKind;
   codec: MediaCodec;
 }
@@ -26,6 +27,8 @@ export interface MediaExtractionSelection {
   sourceIds: string[];
   startTimestamp?: number;
   endTimestamp?: number;
+  /** Preferred half-open upper bound for one negotiation generation. */
+  endTimestampExclusive?: number;
 }
 
 export interface RtpPayloadPacket {

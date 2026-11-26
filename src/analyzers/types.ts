@@ -20,6 +20,14 @@ export interface MediaBinding {
   source: MediaBindingSource;
   status: MediaBindingStatus;
   protocol?: MediaBindingProtocol;
+  /** Whether the signalling parameters were merely proposed or accepted by the peer. */
+  negotiation?: 'proposed' | 'accepted' | 'rejected';
+  /** Prefer the newest accepted channel during mid-call changes; historical bindings remain available by session ID. */
+  current?: boolean;
+  /** Negotiation generation and its half-open capture-time window in milliseconds. */
+  segmentId?: string;
+  segmentStart?: number;
+  segmentEnd?: number;
   reviewReason?: MediaBindingReviewReason;
   inputSnapshot?: string;
   projectId?: string;
@@ -29,6 +37,8 @@ export interface MediaBinding {
   ssrc: string;
   mediaKind: 'audio' | 'video' | 'telephone-event' | 'unknown';
   codec: string;
+  /** Raw codec parameters from signalling, such as H.264 profile-level-id and packetization-mode. */
+  codecParameters?: string[];
   declaredPayloadType?: number;
   actualPayloadType?: number;
   actualPayloadTypes: number[];
@@ -261,10 +271,22 @@ export interface RtpFlow {
   recognition?: RtpRecognition;
 }
 
+export interface MediaSegmentAnalysis {
+  id: string;
+  protocol?: MediaBindingProtocol;
+  callId?: string;
+  startTimestamp?: number;
+  endTimestampExclusive?: number;
+  current: boolean;
+  bindingIds: string[];
+}
+
 export interface MediaAnalyzeResult {
   rtpFlows: RtpFlow[];
   packetEvents: MediaPacketEvent[];
   bindings: MediaBinding[];
+  /** Negotiation generations available independently for mapping, playback and export. */
+  mediaSegments?: MediaSegmentAnalysis[];
 }
 
 export interface AnalysisCoverage {
@@ -318,6 +340,7 @@ export function withAnalysisResultDefaults(result: VoIPAnalyzeResult): VoIPAnaly
       rtpFlows: result.media?.rtpFlows ?? [],
       packetEvents: result.media?.packetEvents ?? [],
       bindings: result.media?.bindings ?? [],
+      mediaSegments: result.media?.mediaSegments ?? [],
     },
     diagnostics: result.diagnostics ?? [],
     coverage: result.coverage ?? { h323EventsComplete: true, mediaPacketEventsComplete: true },

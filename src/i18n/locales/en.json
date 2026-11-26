@@ -319,9 +319,9 @@
   },
   "mapping": {
     "actualPt": "Actual RTP PT",
-    "codec": "Signalling codec candidates",
-    "codecEvidence": "Candidates come only from current signalling; static PT 0/8 follows the RTP standard.",
-    "noSignallingCodec": "No signalling codec candidates (no guessing)",
+    "codec": "Signalling PT mapping candidates",
+    "codecEvidence": "Map the actual RTP PT to a declared PT accepted by the Answer/OLCAck. Codec and packetization parameters follow that candidate.",
+    "noSignallingCodec": "No accepted signalling PT mapping candidates (no guessing)",
     "unmapped": "Unmapped (do not try decoding)",
     "noEvent": "No telephone-event",
     "apply": "Apply and save mapping",
@@ -332,6 +332,9 @@
     "showManual": "Show mapping and manual correction",
     "hideManual": "Hide mapping settings",
     "reviewCandidate": "Review and confirm candidate mapping",
+    "segment": "Media segment {{index}}",
+    "currentSegment": "Current negotiation",
+    "historicalSegment": "Historical negotiation",
     "reasons": {
       "pt-mismatch": "Signalled and actual RTP payload types differ",
       "multiple-flow-candidates": "Multiple equally credible flow candidates exist",

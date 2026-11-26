@@ -386,7 +386,8 @@ function App() {
       ...current,
       updatedAt: new Date().toISOString(),
       mediaBindings: [
-        ...(current.mediaBindings ?? []).filter((binding) => binding.flowKey !== flowKey || binding.ssrc !== ssrc),
+        ...(current.mediaBindings ?? []).filter((binding) => binding.flowKey !== flowKey || binding.ssrc !== ssrc
+          || (binding.segmentId ?? 'full') !== (bindings[0]?.segmentId ?? 'full')),
         ...bindings,
       ],
     }));
