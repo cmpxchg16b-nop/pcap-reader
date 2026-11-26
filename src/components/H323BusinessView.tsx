@@ -41,6 +41,19 @@ export default function H323BusinessView({ business, onEvidence, onPlaySession }
   const sessions = useMemo(() => selectedCall
     ? business.mediaSessions.filter((session) => selectedCall.mediaSessionIds.includes(session.id))
     : [], [business, selectedCall]);
+  const { visibleIssues, consoleIssues } = useMemo(() => {
+    const visibleIssues: H323BusinessResult['issues'] = [];
+    const consoleIssues: H323BusinessResult['issues'] = [];
+    for (const issue of business.issues) {
+      (issue.code === 'media-association-incomplete' ? consoleIssues : visibleIssues).push(issue);
+    }
+    return { visibleIssues, consoleIssues };
+  }, [business.issues]);
+  useEffect(() => {
+    for (const issue of consoleIssues) {
+      console.warn(`[H.323] ${t(`h323.business.issues.${issue.code}`, { defaultValue: issue.message })}`, { evidenceRefs: issue.evidenceRefs });
+    }
+  }, [consoleIssues, t]);
   const status = (value: string) => t(`h323.business.status.${value}`, { defaultValue: value });
   const evidenceButton = (ids: string[], label?: string) => ids[0] ? (
     <Button size="small" startIcon={<DataObjectIcon />} onClick={(event) => { event.stopPropagation(); onEvidence(ids[0]); }}>
@@ -56,7 +69,7 @@ export default function H323BusinessView({ business, onEvidence, onPlaySession }
           ['gatekeepers', business.gatekeepers.length],
           ['registrations', business.registrations.length],
           ['calls', business.calls.length],
-          ['issues', business.issues.length],
+          ['issues', visibleIssues.length],
         ] as const).map(([label, count]) => (
           <Paper variant="outlined" sx={{ p: 1.5 }} key={String(label)}>
             <Typography component="small">{t(`h323.business.summary.${label}`)}</Typography>
@@ -65,7 +78,7 @@ export default function H323BusinessView({ business, onEvidence, onPlaySession }
         ))}
       </Box>
 
-      {business.issues.map((issue, index) => (
+      {visibleIssues.map((issue, index) => (
         <Alert severity="warning" key={`${issue.code}-${index}`}>
           {t(`h323.business.issues.${issue.code}`, { defaultValue: issue.message })}
           <Box>{issue.evidenceRefs.map((id) => <Button size="small" key={id} onClick={() => onEvidence(id)}>{id}</Button>)}</Box>
