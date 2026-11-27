@@ -1,34 +1,22 @@
 # pcap-reader
 
-## 项目描述
+pcap-reader 是一款纯 Web 的 VoIP 抓包分析工具，用于检查 SIP、H.323 信令和 RTP／RTCP 媒体流。抓包只在本机浏览器中处理，不会上传到服务器。
 
-pcap-reader 是一款用于分析和可视化 tcpdump / Wireshark 抓包数据的工具，支持 SIP 信令、H.323 信令及 RTP 媒体流。项目采用纯 Web 架构，基于 MSE（Media Source Extensions）API 实现媒体播放，使用 Next.js（App Router）和 React 构建页面。
+## 界面预览
 
-## 目标拆分
+<p align="center">
+  <img src="docs/assets/pcap-reader-light.png" alt="pcap-reader 中文首页" width="49%">
+  <img src="docs/assets/pcap-reader-dark.png" alt="pcap-reader 中文首页" width="49%">
+</p>
 
-### 阶段 1：信令解析与 RTP 流识别
+## Features
 
-**信令层面**
-
-- 识别抓包文件中包含的通话数量。
-- 提取每通电话的主叫与被叫信息，明确谁打给谁。
-- 提取通话对应的五元组：`(protocol, SA, SPORT, DA, DPORT)`。
-- 解析 Payload Type（PT）映射。
-
-**媒体层面**
-
-- 按五元组聚合，识别抓包文件中的所有 RTP flow。
-
-### 阶段 2：信令与媒体关联及 Web 播放
-
-- 将信令解析得到的 PT 映射与提取出的 RTP flow 建立关联。
-- 利用浏览器 MSE API 和二进制数据处理接口，将 RTP 媒体流重新封装（remux）为可在 Web 界面直接播放的流。
-- 仅适配最新版本的浏览器。
-- 当信令中的 PT 映射与 RTP 包头中的实际 PT 不一致时，允许用户手动建立或修正两者的关联。
-
-### 后续阶段
-
-待定。
+- **本地抓包分析**：解析 pcap／pcapng，支持 Ethernet 上的 IPv4、IPv6 及混合抓包。
+- **SIP 与 H.323 信令**：按 Call-ID 查看 SIP over UDP／TCP；提供 H.323 分层统计、注册与呼叫业务视图及证据下钻。
+- **RTP／RTCP 检查**：按五元组聚合流，查看 PT、SSRC／CSRC、包统计、控制报文和原始字节证据。
+- **媒体自动关联**：根据 SDP、H.245／Fast Start 关联信令与媒体，支持人工修正 PT 映射。
+- **无转码播放与导出**：仅 remux、不 re-encode；支持 H.264 MSE 播放，以及按编码导出 MP4／Matroska／WAV／Ogg。
+- **项目工作区**：支持多文件项目、分析进度、结果本地恢复、项目／文件删除、中英文和明暗主题。
 
 ## 本地运行
 
@@ -41,9 +29,7 @@ npm run dev
 
 `npm run dev` 与 `npm start` 等价，默认监听 `127.0.0.1:7100`，也支持 `--host` 和 `--port` 参数，例如 `npm run dev -- --host 0.0.0.0 --port 7100`。其他常用命令：`npm run typecheck` 执行类型检查，`npm test` 执行真实字节解析测试，`npm run build` 通过 Next.js 静态导出生成 `build/` 生产产物。
 
-当前支持项目创建、多文件数据源和本地工作区恢复。普通项目可真实解析 pcap / pcapng（Ethernet + IPv4），展示 SIP over UDP / TCP 的 Call-ID、Headers、SDP、五元组，以及 RTP over UDP 的包数量、完整包大小、PT、SSRC 和 CSRC。H.323 同时提供四层分层统计与部分业务模型：RAS 配对、注册／续注册／解除注册、单段及可信多段呼叫、接通／释放状态、OLC／OLCAck 与 Fast Start 媒体证据均可下钻；证据不足时保持 `partial／unknown`。真实结果标记 `synthetic: false`，初始演示项目仍明确使用模拟数据。界面支持中文和 English、深色与亮色。
-
-真实分析在 Web Worker 中执行，模态浮窗实时显示文件、数据包和结果数量，完成结果保存前锁定工作区操作。localStorage 保存元数据、选择状态和人工媒体映射，真实分析结果保存到 IndexedDB 并在刷新后恢复；原始 File、媒体 Blob 和 Object URL 不持久化。
+真实分析在 Web Worker 中执行，真实结果保存到 IndexedDB；项目元数据和界面状态保存到 localStorage。原始文件内容、媒体 Blob 和 Object URL 不会持久化。
 
 ## Next.js 架构边界
 
@@ -51,15 +37,7 @@ npm run dev
 - 应用使用 `File`、Web Worker、localStorage 和 IndexedDB 等浏览器能力，因此主界面采用客户端渲染并禁用 SSR；pcap 字节不会上传到服务器。
 - `next.config.ts` 使用 `output: 'export'` 和 `distDir: 'build'`，不依赖 Next.js 服务端 API。静态产物需通过 HTTP 服务访问，不能直接用 `file://` 打开，否则 Worker 和静态资源可能受浏览器安全策略限制。
 
-运行 `npm test` 可从真实文件字节验证 **46 项**容器、SIP、H.323 业务、RTP／RTCP、真实媒体重组、容器导出、跨文件、负向和持久化测试；`npm run fixtures:generate` 可重建 **21 份**测试夹具。H.235 解密、SIP over TLS / SCTP、IPv6、VLAN、IP 分片重组、多 SSRC 主辅视频和复杂 NAT／连接复用仍未实现。
-
-### 已验证的媒体能力
-
-- 播放与导出共用按需二次读取原始文件的媒体 Worker，不读取有展示上限的 `media.packetEvents` 补齐字节。支持 64 包乱序窗口、回绕、去重、真实缺口诊断、H.264 单 NAL／STAP-A／FU-A 和同 SSRC 主音频＋telephone-event 分离。
-- **全程只 remux，不 re-encode。** H.264 保留 NAL／SPS／PPS，PCMA／PCMU 保留原始编码采样，Opus 保留原生压缩包；不生成 AAC、PCM 或合成 DTMF 音。
-- Chrome 150 已真实验证 `video/mp4; codecs="avc1.42C00A"` 的 MSE 播放、暂停、seek 与结束。`alaw` 及 `avc1…, alaw` 的 MSE 检测均为不支持，因此当前播放只开放 H.264 视频，存在 G.711 时页面明确标为仅视频。
-- 导出独立于 MSE：MP4 支持 H.264、H.264＋PCMA／PCMU、PCMA／PCMU；Matroska 支持这些轨道及 H.264＋Opus／单 Opus；WAV 支持原始 PCMA／PCMU；Ogg 仅支持原生 Opus。视频默认尽力混入同方向唯一主音频，不兼容或不明时显式降级为仅视频。
-- `npx tsx scripts/validate-exports.ts` 对 16 个实际开放组合执行独立探测和完整解码。GUI 本地播放器、Safari／Firefox、真实下载目录写入、超过 200,000 条事件的媒体及多 GiB 文件尚未验收；原始文件目前仍逐文件完整读取。详细证据见 `.ai/memories/9.md` 第 12 节。
+`npm test` 覆盖真实字节解析、媒体重组和持久化；`npm run fixtures:generate` 可重建测试夹具，`npx tsx scripts/validate-exports.ts` 可独立验证媒体导出。
 
 ## Docker 静态部署
 
