@@ -173,6 +173,7 @@ const STATIC_RESULT: VoIPAnalyzeResult = {
         ssrcs: ['0x02B7D91A'], csrcs: [],
       },
     ],
+    rtcpFlows: [],
     packetEvents: [],
     bindings: [],
   },

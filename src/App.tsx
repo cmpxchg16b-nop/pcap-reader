@@ -64,7 +64,10 @@ import { useTranslation } from 'react-i18next';
 import ColorModeToggle from './components/ColorModeToggle';
 import H323Overview from './components/H323Overview';
 import MediaFlowWorkbench from './components/MediaFlowWorkbench';
+import MediaPacketList from './components/MediaPacketList';
+import RtcpFlowPanel from './components/RtcpFlowPanel';
 import RtpTrackTree from './components/RtpTrackTree';
+import SignallingPacketDialog from './components/SignallingPacketDialog';
 import LanguageSwitcher from './components/LanguageSwitcher';
 import i18n, { localeTagFor } from './i18n';
 import { createStaticVoIPAnalyzeResult } from './analyzers/DefaultVoIPAnalyzer';
@@ -73,9 +76,10 @@ import { initialAnalysisProgress } from './analyzers/progress';
 import type { AnalysisProgress } from './analyzers/progress';
 import type { VoIPAnalyzer } from './analyzers/VoIPAnalyzer';
 import { FileContentUnavailableError, FileDataSource, fiveTupleKey } from './analyzers/types';
-import type { AnalysisDiagnostic, FiveTuple, MediaBinding, RtpFlow, SipCall } from './analyzers/types';
+import type { AnalysisDiagnostic, FiveTuple, MediaBinding, MediaPacketEvent, RtcpFlow, RtpFlow, SignallingMessage, SipCall } from './analyzers/types';
 import { restoreManualBindings } from './analyzers/h323-business';
 import { h323SignallingEventCount } from './analyzers/h323-summary';
+import { associatedRtcpFlows, isRtcpSelectionId, rtcpSelectionId, standaloneRtcpFlows } from './media/flows';
 import { CaptureParseError } from './parsers/errors';
 import { deleteAnalysisResult, loadAnalysisResult, saveAnalysisResult } from './result-store';
 import { STORAGE_KEY, createProject, loadWorkspace, projectInputSnapshot, removeFileFromProject, removeProjectFromWorkspace, serializeWorkspaceForStorage } from './workspace-data';
@@ -127,6 +131,18 @@ function projectCalls(project: Project): SipCall[] {
 
 function projectFlows(project: Project): RtpFlow[] {
   return project.analysis.result?.media.rtpFlows ?? [];
+}
+
+function projectRtcpFlows(project: Project): RtcpFlow[] {
+  return project.analysis.result?.media.rtcpFlows ?? [];
+}
+
+function projectStandaloneRtcpFlows(project: Project): RtcpFlow[] {
+  return standaloneRtcpFlows(projectFlows(project), projectRtcpFlows(project));
+}
+
+function projectMediaFlowCount(project: Project): number {
+  return projectFlows(project).length + projectStandaloneRtcpFlows(project).length;
 }
 
 function projectH323EventCount(project: Project): number {
@@ -365,7 +381,7 @@ function App() {
           ...(current ?? initialAnalysisProgress(sources.length)),
           phase: 'saving',
           calls: result.signalling.sip.calls.length,
-          flows: result.media.rtpFlows.length,
+          flows: result.media.rtpFlows.length + result.media.rtcpFlows.length,
         }));
         try {
           await saveAnalysisResult(projectId, result);
@@ -642,7 +658,7 @@ function ProjectLauncher({ projects, projectName, storageError, onProjectNameCha
                       {(item.isDemo || item.analysis.result?.synthetic) && <Chip className="demo-badge" label={t('common.demo')} size="small" />}
                     </Box>
                     <Typography component="span">
-                      {`${t('counts.sources', { count: item.sources.length })} · ${t('counts.calls', { count: projectCalls(item).length })} · ${t('counts.flows', { count: projectFlows(item).length })}`}
+                      {`${t('counts.sources', { count: item.sources.length })} · ${t('counts.calls', { count: projectCalls(item).length })} · ${t('counts.flows', { count: projectMediaFlowCount(item) })}`}
                     </Typography>
                     <Typography component="small">{t('launcher.updatedAt', { date: formatDate(item.updatedAt) })}</Typography>
                   </Box>
@@ -735,7 +751,8 @@ function NavBranch({ id, label, count, icon, selected, expanded, level = 0, clas
 function Workspace({ project, selection, storageError, onAnalyze, onClose, onSelect, onAddFiles, onDeleteFile, onSaveMediaBindings }: WorkspaceProps) {
   const { t } = useTranslation();
   const selectedCall = projectCalls(project).find((call) => call.id === selection.itemId);
-  const selectedFlow = projectFlows(project).find((flow) => fiveTupleKey(flow.fiveTuple) === selection.itemId);
+  const selectedFlow = isRtcpSelectionId(selection.itemId) ? undefined : projectFlows(project).find((flow) => fiveTupleKey(flow.fiveTuple) === selection.itemId);
+  const selectedRtcpFlow = projectStandaloneRtcpFlows(project).find((flow) => rtcpSelectionId(flow) === selection.itemId);
   const manualBindings = restoreManualBindings(project.mediaBindings ?? [], projectFlows(project), projectInputSnapshot(project), project.analysis.result?.media.bindings ?? []);
   const analysisError = project.analysis.error;
   const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SIDEBAR_WIDTH);
@@ -862,9 +879,9 @@ function Workspace({ project, selection, storageError, onAnalyze, onClose, onSel
               id="media"
               className="nav-section"
               label={t('workspace.media')}
-              count={projectFlows(project).length}
+              count={projectMediaFlowCount(project)}
               icon={<GraphicEqIcon fontSize="small" />}
-              selected={selection.section === 'media' && !selectedFlow}
+              selected={selection.section === 'media' && !selectedFlow && !selectedRtcpFlow}
               expanded={expandedNavNodes.media}
               onToggle={() => toggleNavNode('media')}
               onSelect={() => onSelect('media')}
@@ -879,12 +896,34 @@ function Workspace({ project, selection, storageError, onAnalyze, onClose, onSel
                       className="tree-item nav-level-2"
                       selected={selection.section === 'media' && selection.itemId === key}
                       onClick={() => onSelect('media', key)}
-                      title={tupleText(flow.fiveTuple)}
+                      title={`RTP · ${tupleText(flow.fiveTuple)}`}
                       data-testid="nav-media-flow"
+                      data-media-protocol="RTP"
                     >
                       <RadioIcon sx={{ fontSize: 13 }} />
                       <Typography component="span">
-                        {endpoint(flow.fiveTuple.sourceAddress, flow.fiveTuple.sourcePort)} → {endpoint(flow.fiveTuple.destinationAddress, flow.fiveTuple.destinationPort)}
+                        RTP · {endpoint(flow.fiveTuple.sourceAddress, flow.fiveTuple.sourcePort)} → {endpoint(flow.fiveTuple.destinationAddress, flow.fiveTuple.destinationPort)}
+                      </Typography>
+                      <ChevronRightIcon sx={{ fontSize: 12 }} />
+                    </ListItemButton>
+                  );
+                })}
+                {projectStandaloneRtcpFlows(project).map((flow) => {
+                  const key = rtcpSelectionId(flow);
+                  return (
+                    <ListItemButton
+                      dense
+                      key={key}
+                      className="tree-item nav-level-2"
+                      selected={selection.section === 'media' && selection.itemId === key}
+                      onClick={() => onSelect('media', key)}
+                      title={`RTCP · ${tupleText(flow.fiveTuple)}`}
+                      data-testid="nav-media-flow"
+                      data-media-protocol="RTCP"
+                    >
+                      <NetworkCheckIcon sx={{ fontSize: 13 }} />
+                      <Typography component="span">
+                        RTCP · {endpoint(flow.fiveTuple.sourceAddress, flow.fiveTuple.sourcePort)} → {endpoint(flow.fiveTuple.destinationAddress, flow.fiveTuple.destinationPort)}
                       </Typography>
                       <ChevronRightIcon sx={{ fontSize: 12 }} />
                     </ListItemButton>
@@ -956,7 +995,7 @@ function Workspace({ project, selection, storageError, onAnalyze, onClose, onSel
           {selection.section === 'sources' && <SourcesView project={project} onAddFiles={onAddFiles} onDeleteFile={onDeleteFile} />}
           {selection.section === 'signaling' && <SignalingOverview project={project} onSelect={onSelect} />}
           {selection.section === 'sip' && (
-            selectedCall ? <SipCallDetail call={selectedCall} onBack={() => onSelect('sip')} /> : <SipOverview calls={projectCalls(project)} onSelect={(id) => onSelect('sip', id)} />
+            selectedCall ? <SipCallDetail call={selectedCall} sources={project.sources} onReattachFiles={onAddFiles} onBack={() => onSelect('sip')} /> : <SipOverview calls={projectCalls(project)} onSelect={(id) => onSelect('sip', id)} />
           )}
           {selection.section === 'h323' && (
             <H323Overview
@@ -968,8 +1007,25 @@ function Workspace({ project, selection, storageError, onAnalyze, onClose, onSel
             />
           )}
           {selection.section === 'media' && (
-            selectedFlow ? (
-              <MediaDetail flow={selectedFlow} onBack={() => onSelect('media')}>
+            selectedRtcpFlow ? (
+              <RtcpDetail
+                flow={selectedRtcpFlow}
+                events={project.analysis.result?.media.packetEvents ?? []}
+                sources={project.sources}
+                incomplete={project.analysis.result?.coverage.mediaPacketEventsComplete === false}
+                onReattachFiles={onAddFiles}
+                onBack={() => onSelect('media')}
+              />
+            ) : selectedFlow ? (
+              <MediaDetail
+                flow={selectedFlow}
+                rtcpFlows={associatedRtcpFlows(selectedFlow, projectRtcpFlows(project))}
+                events={project.analysis.result?.media.packetEvents ?? []}
+                sources={project.sources}
+                incomplete={project.analysis.result?.coverage.mediaPacketEventsComplete === false}
+                onReattachFiles={onAddFiles}
+                onBack={() => onSelect('media')}
+              >
                 {project.analysis.result && <MediaFlowWorkbench
                   projectId={project.id}
                   projectName={project.name}
@@ -981,7 +1037,7 @@ function Workspace({ project, selection, storageError, onAnalyze, onClose, onSel
                   onReattachFiles={onAddFiles}
                 />}
               </MediaDetail>
-            ) : <MediaOverview flows={projectFlows(project)} onSelect={(id) => onSelect('media', id)} />
+            ) : <MediaOverview flows={projectFlows(project)} rtcpFlows={projectStandaloneRtcpFlows(project)} onSelect={(id) => onSelect('media', id)} />
           )}
         </Box>
       </Box>
@@ -1137,7 +1193,7 @@ function SourcesView({ project, onAddFiles, onDeleteFile }: SourcesViewProps) {
           <Paper variant="outlined" className="source-summary">
             <Typography component="span"><strong>{project.sources.length}</strong> {t('workspace.files')}</Typography>
             <Typography component="span"><strong>{formatBytes(totalBytes)}</strong> {t('sources.totalSize')}</Typography>
-            <Typography component="span">{t('counts.results', { count: projectCalls(project).length + projectFlows(project).length })}</Typography>
+            <Typography component="span">{t('counts.results', { count: projectCalls(project).length + projectMediaFlowCount(project) })}</Typography>
           </Paper>
           <TableContainer component={Paper} variant="outlined" className="table-shell">
             <Table>
@@ -1210,10 +1266,14 @@ function SipOverview({ calls, onSelect }: { calls: SipCall[]; onSelect: (id: str
   );
 }
 
-function SipCallDetail({ call, onBack }: { call: SipCall; onBack: () => void }) {
+function SipCallDetail({ call, sources, onReattachFiles, onBack }: { call: SipCall; sources: FileDataSource[]; onReattachFiles: () => void; onBack: () => void }) {
   const { t } = useTranslation();
   const [selectedMessageId, setSelectedMessageId] = useState<string | null>(call.messages[0]?.id ?? null);
-  useEffect(() => setSelectedMessageId(call.messages[0]?.id ?? null), [call.id, call.messages]);
+  const [packetMessage, setPacketMessage] = useState<SignallingMessage | null>(null);
+  useEffect(() => {
+    setSelectedMessageId(call.messages[0]?.id ?? null);
+    setPacketMessage(null);
+  }, [call.id, call.messages]);
   const message = call.messages.find((item) => item.id === selectedMessageId) ?? call.messages[0];
 
   return (
@@ -1248,7 +1308,10 @@ function SipCallDetail({ call, onBack }: { call: SipCall; onBack: () => void }) 
           <Paper variant="outlined" className="message-detail" aria-label={t('sip.structuredMessage')}>
             <Box className="panel-heading">
               <Typography component="span"><DataObjectIcon />{t('sip.structuredMessage')}</Typography>
-              <Chip className={`method-badge kind-bg-${message.kind}`} label={message.method} size="small" />
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                <Chip className={`method-badge kind-bg-${message.kind}`} label={message.method} size="small" />
+                {message.evidence && <Button size="small" startIcon={<DataObjectIcon />} onClick={() => setPacketMessage(message)} data-testid="sip-open-packet">{t('packetViewer.openMessage')}</Button>}
+              </Box>
             </Box>
             <Box className="message-detail-body">
               <Box component="section" className="network-section">
@@ -1279,29 +1342,42 @@ function SipCallDetail({ call, onBack }: { call: SipCall; onBack: () => void }) 
           </Paper>
         )}
       </Box>
+      <SignallingPacketDialog message={packetMessage} onClose={() => setPacketMessage(null)} sources={sources} onReattachFiles={onReattachFiles} />
     </Box>
   );
 }
 
-function MediaOverview({ flows, onSelect }: { flows: RtpFlow[]; onSelect: (id: string) => void }) {
+function MediaOverview({ flows, rtcpFlows, onSelect }: { flows: RtpFlow[]; rtcpFlows: RtcpFlow[]; onSelect: (id: string) => void }) {
   const { t } = useTranslation();
+  const count = flows.length + rtcpFlows.length;
   return (
     <Box className="view">
-      <ViewHeader kicker="MEDIA / RTP" title={t('media.title')} description={t('media.description')} count={flows.length} />
-      {flows.length === 0 ? <EmptyAnalysis type="media" /> : (
+      <ViewHeader kicker="MEDIA / RTP · RTCP" title={t('media.title')} description={t('media.description')} count={count} />
+      {count === 0 ? <EmptyAnalysis type="media" /> : (
         <Paper variant="outlined" className="entity-list">
           <List disablePadding>
             {flows.map((flow) => (
-              <ListItemButton className="entity-row" key={fiveTupleKey(flow.fiveTuple)} onClick={() => onSelect(fiveTupleKey(flow.fiveTuple))}>
+              <ListItemButton className="entity-row" key={fiveTupleKey(flow.fiveTuple)} onClick={() => onSelect(fiveTupleKey(flow.fiveTuple))} data-testid="media-overview-rtp">
                 <Box className="entity-icon media"><GraphicEqIcon fontSize="small" /></Box>
                 <Box className="entity-main">
-                  <Typography className="mono" component="strong">{tupleText(flow.fiveTuple)}</Typography>
+                  <Typography className="mono" component="strong">RTP · {tupleText(flow.fiveTuple)}</Typography>
                   <Typography component="span">
                     PT {flow.payloadTypes.join(', ')}
                     {flow.csrcs.length > 0 && ` · CSRC ${flow.csrcs.join(', ')}`}
                   </Typography>
                 </Box>
                 <Box className="entity-meta"><Typography component="strong">{flow.packetCount.toLocaleString()}</Typography><Typography component="small">{t('media.packets')}</Typography></Box>
+                <ChevronRightIcon fontSize="small" />
+              </ListItemButton>
+            ))}
+            {rtcpFlows.map((flow) => (
+              <ListItemButton className="entity-row" key={rtcpSelectionId(flow)} onClick={() => onSelect(rtcpSelectionId(flow))} data-testid="media-overview-rtcp">
+                <Box className="entity-icon media"><NetworkCheckIcon fontSize="small" /></Box>
+                <Box className="entity-main">
+                  <Typography className="mono" component="strong">RTCP · {tupleText(flow.fiveTuple)}</Typography>
+                  <Typography component="span">{flow.packetTypes.join(', ')}{flow.ssrcs.length > 0 && ` · SSRC ${flow.ssrcs.join(', ')}`}</Typography>
+                </Box>
+                <Box className="entity-meta"><Typography component="strong">{flow.messageCount.toLocaleString()}</Typography><Typography component="small">{t('media.rtcpMessages')}</Typography></Box>
                 <ChevronRightIcon fontSize="small" />
               </ListItemButton>
             ))}
@@ -1312,7 +1388,31 @@ function MediaOverview({ flows, onSelect }: { flows: RtpFlow[]; onSelect: (id: s
   );
 }
 
-function MediaDetail({ flow, onBack, children }: PropsWithChildren<{ flow: RtpFlow; onBack: () => void }>) {
+function FlowTuplePanel({ tuple }: { tuple: FiveTuple }) {
+  const { t } = useTranslation();
+  return (
+    <Paper variant="outlined" className="tuple-panel">
+      <Box className="panel-heading"><Typography component="span"><SettingsEthernetIcon />{t('media.fiveTuple')}</Typography><Chip className="method-badge" label={t('media.directedFlow')} size="small" /></Box>
+      <Box component="dl" className="tuple-grid">
+        <Box><Typography component="dt">{t('media.protocol')}</Typography><Typography component="dd">{tuple.protocol}</Typography></Box>
+        <Box><Typography component="dt">{t('media.sourceAddress')}</Typography><Typography className="mono" component="dd">{tuple.sourceAddress}</Typography></Box>
+        <Box><Typography component="dt">{t('media.sourcePort')}</Typography><Typography className="mono" component="dd">{tuple.sourcePort}</Typography></Box>
+        <Box><Typography component="dt">{t('media.destinationAddress')}</Typography><Typography className="mono" component="dd">{tuple.destinationAddress}</Typography></Box>
+        <Box><Typography component="dt">{t('media.destinationPort')}</Typography><Typography className="mono" component="dd">{tuple.destinationPort}</Typography></Box>
+      </Box>
+    </Paper>
+  );
+}
+
+function MediaDetail({ flow, rtcpFlows, events, sources, incomplete, onReattachFiles, onBack, children }: PropsWithChildren<{
+  flow: RtpFlow;
+  rtcpFlows: RtcpFlow[];
+  events: MediaPacketEvent[];
+  sources: FileDataSource[];
+  incomplete: boolean;
+  onReattachFiles: () => void;
+  onBack: () => void;
+}>) {
   const { t } = useTranslation();
   const tuple = flow.fiveTuple;
   const csrcs = flow.csrcs ?? [];
@@ -1335,18 +1435,36 @@ function MediaDetail({ flow, onBack, children }: PropsWithChildren<{ flow: RtpFl
       </Box>
 
       <RtpTrackTree flow={flow} />
-      <Paper variant="outlined" className="tuple-panel">
-        <Box className="panel-heading"><Typography component="span"><SettingsEthernetIcon />{t('media.fiveTuple')}</Typography><Chip className="method-badge" label={t('media.directedFlow')} size="small" /></Box>
-        <Box component="dl" className="tuple-grid">
-          <Box><Typography component="dt">{t('media.protocol')}</Typography><Typography component="dd">{tuple.protocol}</Typography></Box>
-          <Box><Typography component="dt">{t('media.sourceAddress')}</Typography><Typography className="mono" component="dd">{tuple.sourceAddress}</Typography></Box>
-          <Box><Typography component="dt">{t('media.sourcePort')}</Typography><Typography className="mono" component="dd">{tuple.sourcePort}</Typography></Box>
-          <Box><Typography component="dt">{t('media.destinationAddress')}</Typography><Typography className="mono" component="dd">{tuple.destinationAddress}</Typography></Box>
-          <Box><Typography component="dt">{t('media.destinationPort')}</Typography><Typography className="mono" component="dd">{tuple.destinationPort}</Typography></Box>
-        </Box>
-      </Paper>
+      {rtcpFlows.map((rtcpFlow) => <RtcpFlowPanel key={rtcpFlow.id} flow={rtcpFlow} associated />)}
+      <FlowTuplePanel tuple={tuple} />
+      <MediaPacketList events={events} tuple={tuple} sources={sources} onReattachFiles={onReattachFiles} incomplete={incomplete} initialProtocol="RTP" />
       {children}
       <Typography className="view-footnote"><InfoIcon />{t('media.footnote')}</Typography>
+    </Box>
+  );
+}
+
+function RtcpDetail({ flow, events, sources, incomplete, onReattachFiles, onBack }: {
+  flow: RtcpFlow;
+  events: MediaPacketEvent[];
+  sources: FileDataSource[];
+  incomplete: boolean;
+  onReattachFiles: () => void;
+  onBack: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Box className="view detail-view">
+      <Button className="back-button" color="inherit" onClick={onBack} startIcon={<ArrowBackIcon />}>{t('media.title')}</Button>
+      <Box className="detail-heading">
+        <Typography className="section-kicker">RTCP FLOW</Typography>
+        <Typography component="h1">{t('media.rtcpDetailTitle')}</Typography>
+        <Typography className="mono flow-title" component="p">{tupleText(flow.fiveTuple)}</Typography>
+      </Box>
+      <RtcpFlowPanel flow={flow} />
+      <FlowTuplePanel tuple={flow.fiveTuple} />
+      <MediaPacketList events={events} tuple={flow.fiveTuple} sources={sources} onReattachFiles={onReattachFiles} incomplete={incomplete} initialProtocol="RTCP" />
+      <Typography className="view-footnote"><InfoIcon />{t('media.rtcpFootnote')}</Typography>
     </Box>
   );
 }

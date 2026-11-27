@@ -11,7 +11,7 @@ import { extractH323Events } from './h323';
 import { decodeTransportPacket } from './packets';
 import { isPcap, readPcap } from './pcap';
 import { isPcapng, readPcapng } from './pcapng';
-import { extractRtcpEvents } from './rtcp';
+import { extractRtcpPacketAnalysis } from './rtcp';
 import { extractRtpPacketAnalysis } from './rtp';
 import { extractSipCalls } from './sip';
 import { reassembleTcpStreams } from './tcp-reassembly';
@@ -94,20 +94,20 @@ export async function analyzeCaptureSources(
   progress.phase = 'media';
   emit();
   const rtp = extractRtpPacketAnalysis(datagrams, diagnostics);
-  const rtcp = extractRtcpEvents(datagrams, diagnostics);
+  const rtcp = extractRtcpPacketAnalysis(datagrams, diagnostics);
   const packetEvents = [...rtp.events, ...rtcp.events].sort(compareProtocolEvents);
   const business = buildH323Business(h323.events, rtp.flows);
   const bindings = [...buildSipMediaBindings(calls, rtp.flows), ...business.bindings]
     .sort((left, right) => left.id.localeCompare(right.id));
   const mediaSegments = collectMediaSegments(bindings);
-  progress.flows = rtp.flows.length;
+  progress.flows = rtp.flows.length + rtcp.flows.length;
   progress.phase = 'complete';
   emit();
   return {
     sourceIds: dataSources.map((source) => source.id),
     synthetic: false,
     signalling: { sip: { calls }, h323: { events: h323.events, business } },
-    media: { rtpFlows: rtp.flows, packetEvents, bindings, mediaSegments },
+    media: { rtpFlows: rtp.flows, rtcpFlows: rtcp.flows, packetEvents, bindings, mediaSegments },
     diagnostics: diagnostics.finish(),
     coverage: {
       h323EventsComplete: h323.complete,

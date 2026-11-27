@@ -1,4 +1,5 @@
-import type { JsonValue, MediaPacketEvent, PacketReference } from '../analyzers/types';
+import { fiveTupleKey } from '../analyzers/types';
+import type { JsonValue, MediaPacketEvent, PacketReference, RtcpFlow } from '../analyzers/types';
 import type { DiagnosticCollector } from './diagnostics';
 import { packetTimestamp } from './types';
 import type { UdpDatagram } from './types';
@@ -14,6 +15,12 @@ const PACKET_TYPES: Record<number, string> = {
   206: 'PSFB',
   207: 'XR',
 };
+
+export interface RtcpPacketAnalysis {
+  flows: RtcpFlow[];
+  events: MediaPacketEvent[];
+  complete: boolean;
+}
 
 function u16(bytes: Uint8Array, offset: number): number { return (bytes[offset] << 8) | bytes[offset + 1]; }
 function u32(bytes: Uint8Array, offset: number): number {
@@ -38,15 +45,34 @@ function minimumLength(type: number, count: number): number {
   }
 }
 
-export function extractRtcpEvents(datagrams: UdpDatagram[], diagnostics: DiagnosticCollector): { events: MediaPacketEvent[]; complete: boolean } {
+interface MutableRtcpFlow {
+  fiveTuple: UdpDatagram['fiveTuple'];
+  packetCount: number;
+  messageCount: number;
+  totalBytes: number;
+  packetTypes: Set<string>;
+  ssrcs: Set<string>;
+  sourceIds: string[];
+  firstPacket: PacketReference;
+  lastPacket: PacketReference;
+}
+
+/** Extracts every RTCP submessage while retaining per-datagram flow totals independently of the event cap. */
+export function extractRtcpPacketAnalysis(datagrams: UdpDatagram[], diagnostics: DiagnosticCollector): RtcpPacketAnalysis {
   const events: MediaPacketEvent[] = [];
+  const flows = new Map<string, MutableRtcpFlow>();
   let complete = true;
   let limitDiagnosed = false;
+
   for (const datagram of datagrams) {
     const bytes = datagram.payload;
     if (bytes.length < 4 || bytes[0] >> 6 !== 2 || !PACKET_TYPES[bytes[1]]) continue;
     let offset = 0;
     let nestedIndex = 0;
+    let datagramMessageCount = 0;
+    const datagramTypes = new Set<string>();
+    const datagramSsrcs = new Set<string>();
+
     while (offset < bytes.length) {
       if (offset + 4 > bytes.length) {
         diagnostics.warning(datagram.sourceId, 'rtcp.truncated', 'RTCP compound packet ends inside a submessage header.', datagram.packetIndex, datagram.byteOffset);
@@ -66,11 +92,13 @@ export function extractRtcpEvents(datagrams: UdpDatagram[], diagnostics: Diagnos
         break;
       }
       const attributes: Record<string, JsonValue> = { packetType: type, reportCount: count, length };
-      const hints: Record<string, JsonValue> = { rtcpPacketType: name, compoundIndex: nestedIndex, datagramLength: bytes.length };
+      const key = fiveTupleKey(datagram.fiveTuple);
+      const hints: Record<string, JsonValue> = { flowKey: key, rtcpPacketType: name, compoundIndex: nestedIndex, datagramLength: bytes.length };
       if (length >= 8) {
         const source = ssrc(u32(bytes, offset + 4));
         attributes.ssrc = source;
         hints.ssrc = source;
+        datagramSsrcs.add(source);
       }
       if (type === 200 && length >= 28) {
         attributes.rtpTimestamp = u32(bytes, offset + 16);
@@ -100,6 +128,9 @@ export function extractRtcpEvents(datagrams: UdpDatagram[], diagnostics: Diagnos
       } else if (type === 204) {
         attributes.applicationName = String.fromCharCode(...bytes.subarray(offset + 8, offset + 12));
       }
+
+      datagramMessageCount += 1;
+      datagramTypes.add(name);
       if (events.length < MAX_RTCP_EVENTS) {
         events.push({
           id: `media:rtcp:${datagram.sourceId}:${datagram.packetIndex}:${nestedIndex}`,
@@ -115,6 +146,7 @@ export function extractRtcpEvents(datagrams: UdpDatagram[], diagnostics: Diagnos
             encapsulation: 'rtcp-compound',
             fieldPath: `rtcp[${nestedIndex}]`,
             nestedIndex,
+            streamOffset: offset,
             streamLength: length,
           },
           attributes,
@@ -138,6 +170,45 @@ export function extractRtcpEvents(datagrams: UdpDatagram[], diagnostics: Diagnos
       offset += length;
       nestedIndex += 1;
     }
+
+    if (datagramMessageCount === 0) continue;
+    const key = fiveTupleKey(datagram.fiveTuple);
+    const packetReference = reference(datagram);
+    const flow = flows.get(key) ?? {
+      fiveTuple: datagram.fiveTuple,
+      packetCount: 0,
+      messageCount: 0,
+      totalBytes: 0,
+      packetTypes: new Set<string>(),
+      ssrcs: new Set<string>(),
+      sourceIds: [],
+      firstPacket: packetReference,
+      lastPacket: packetReference,
+    };
+    flow.packetCount += 1;
+    flow.messageCount += datagramMessageCount;
+    flow.totalBytes += bytes.length;
+    flow.lastPacket = packetReference;
+    for (const type of datagramTypes) flow.packetTypes.add(type);
+    for (const source of datagramSsrcs) flow.ssrcs.add(source);
+    if (!flow.sourceIds.includes(datagram.sourceId)) flow.sourceIds.push(datagram.sourceId);
+    flows.set(key, flow);
   }
-  return { events, complete };
+
+  return {
+    flows: Array.from(flows.entries()).map(([id, flow]) => ({
+      id,
+      fiveTuple: flow.fiveTuple,
+      packetCount: flow.packetCount,
+      messageCount: flow.messageCount,
+      totalBytes: flow.totalBytes,
+      packetTypes: Array.from(flow.packetTypes).sort(),
+      ssrcs: Array.from(flow.ssrcs).sort(),
+      sourceIds: flow.sourceIds,
+      firstPacket: flow.firstPacket,
+      lastPacket: flow.lastPacket,
+    })),
+    events,
+    complete,
+  };
 }

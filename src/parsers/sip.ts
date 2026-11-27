@@ -237,25 +237,42 @@ export function extractSipCalls(inputs: SipInput[], diagnostics: DiagnosticColle
 
   return Array.from(byCallId.entries()).map(([callId, messages]) => {
     const anchor = messages.find((item) => item.parsed.method === 'INVITE') ?? messages[0];
-    const structured: SignallingMessage[] = messages.map(({ input, parsed }, index) => ({
-      id: input.messageOffset === undefined
-        ? `sip-message-${input.sourceId}-${input.packetIndex}`
-        : `sip-message-${input.sourceId}-${input.packetIndex}-${input.messageOffset}`,
-      sequence: index + 1,
-      timestamp: packetTimestamp(input.timestamp),
-      time: packetTime(input.timestamp),
-      startLine: parsed.startLine,
-      method: parsed.method,
-      kind: parsed.kind,
-      statusCode: parsed.statusCode,
-      sourceId: input.sourceId,
-      packetIndex: input.packetIndex,
-      byteOffset: input.byteOffset,
-      packetReferences: input.packetReferences,
-      transport: input.fiveTuple,
-      headers: parsed.headers,
-      body: parsed.body,
-    }));
+    const structured: SignallingMessage[] = messages.map(({ input, parsed }, index) => {
+      const firstReference = input.packetReferences?.[0] ?? {
+        sourceId: input.sourceId,
+        packetIndex: input.packetIndex,
+        byteOffset: input.byteOffset,
+        timestamp: packetTimestamp(input.timestamp),
+      };
+      return {
+        id: input.messageOffset === undefined
+          ? `sip-message-${input.sourceId}-${input.packetIndex}`
+          : `sip-message-${input.sourceId}-${input.packetIndex}-${input.messageOffset}`,
+        sequence: index + 1,
+        timestamp: packetTimestamp(input.timestamp),
+        time: packetTime(input.timestamp),
+        startLine: parsed.startLine,
+        method: parsed.method,
+        kind: parsed.kind,
+        statusCode: parsed.statusCode,
+        sourceId: input.sourceId,
+        packetIndex: input.packetIndex,
+        byteOffset: input.byteOffset,
+        packetReferences: input.packetReferences,
+        transport: input.fiveTuple,
+        headers: parsed.headers,
+        body: parsed.body,
+        evidence: {
+          packetReferences: input.packetReferences ?? [firstReference],
+          encapsulation: input.messageOffset === undefined ? 'udp' : 'sip-tcp',
+          ...(input.messageOffset === undefined ? {} : {
+            streamKey: fiveTupleKey(input.fiveTuple),
+            streamOffset: input.messageOffset,
+            streamLength: input.payload.length,
+          }),
+        },
+      };
+    });
     const protocols = Array.from(new Set(messages.map((item) => item.input.fiveTuple.protocol))).sort();
     return {
       id: `sip-call-${callId}`,

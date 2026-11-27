@@ -1316,6 +1316,228 @@ pre {
   color: var(--muted);
 }
 
+/* Shared packet evidence and RTCP analysis */
+.packet-bytes-panel,
+.media-packet-panel,
+.rtcp-flow-panel {
+  min-width: 0;
+  border-radius: var(--radius) !important;
+  overflow: hidden;
+}
+
+.packet-bytes-body {
+  min-width: 0;
+  padding: 16px;
+}
+
+.packet-bytes-toolbar {
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.packet-bytes-toolbar strong,
+.packet-bytes-toolbar small {
+  display: block;
+}
+
+.packet-bytes-toolbar strong {
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.packet-bytes-toolbar small {
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.packet-bytes-note {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.65;
+}
+
+.packet-bytes-selection {
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+.packet-bytes-state {
+  min-height: 140px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.hex-view {
+  max-height: 480px;
+  overflow: auto;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--sidebar) 62%, var(--surface));
+  border: 1px solid var(--line);
+  border-radius: 7px 7px 0 0;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 11px;
+}
+
+.hex-view-header,
+.hex-line {
+  min-width: 620px;
+  display: grid;
+  grid-template-columns: 72px minmax(360px, 1fr) 128px;
+  gap: 16px;
+  padding: 4px 12px;
+  white-space: pre;
+}
+
+.hex-view-header {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  color: var(--muted);
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.hex-line {
+  min-height: 25px;
+  align-items: center;
+  line-height: 1.55;
+}
+
+.hex-line:hover {
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+}
+
+.hex-line.is-selected {
+  box-shadow: inset 2px 0 var(--accent);
+}
+
+.hex-offset {
+  color: var(--muted);
+  user-select: none;
+}
+
+.hex-values,
+.hex-ascii {
+  color: var(--ink);
+}
+
+.hex-values > span,
+.hex-ascii > span {
+  border-radius: 2px;
+  white-space: pre;
+}
+
+.hex-values > span.is-selected-byte,
+.hex-ascii > span.is-selected-byte {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+}
+
+.packet-bytes-pagination {
+  border: 1px solid var(--line);
+  border-top: 0;
+  border-radius: 0 0 7px 7px;
+}
+
+.media-packet-panel {
+  margin: 18px 0;
+}
+
+.media-packet-tabs {
+  padding: 0 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.media-packet-content {
+  min-width: 0;
+  padding: 16px;
+}
+
+.media-packet-table-shell {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+
+.media-packet-empty {
+  display: block;
+  padding: 18px 4px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+.rtcp-flow-panel {
+  margin-bottom: 18px;
+}
+
+.rtcp-flow-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 18px;
+  margin: 0;
+  padding: 18px;
+}
+
+.rtcp-flow-metrics > div {
+  min-width: 0;
+}
+
+.rtcp-flow-metrics dt {
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.rtcp-flow-metrics dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-size: 18px;
+  font-weight: 650;
+}
+
+.rtcp-flow-metrics dd small {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 400;
+}
+
+.evidence-metadata {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+
+@media (max-width: 700px) {
+  .packet-bytes-body,
+  .media-packet-content {
+    padding: 12px;
+  }
+
+  .packet-bytes-toolbar {
+    align-items: stretch;
+  }
+
+  .packet-bytes-toolbar .MuiToggleButtonGroup-root {
+    align-self: flex-start;
+  }
+
+  .rtcp-flow-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 14px;
+  }
+}
+
 @media (max-width: 1100px) {
   .workspace {
     grid-template-columns: 240px minmax(0, 1fr);

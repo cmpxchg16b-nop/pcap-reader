@@ -133,7 +133,7 @@ export function loadWorkspace(): PersistedWorkspace {
             sourceIds: sources.map((source) => source.id),
             synthetic: true,
             signalling: { sip: { calls: calls ?? [] }, h323: { events: [], business: emptyH323BusinessResult() } },
-            media: { rtpFlows: flows ?? [], packetEvents: [], bindings: [] },
+            media: { rtpFlows: flows ?? [], rtcpFlows: [], packetEvents: [], bindings: [] },
             diagnostics: [],
             coverage: { h323EventsComplete: true, mediaPacketEventsComplete: true },
           }

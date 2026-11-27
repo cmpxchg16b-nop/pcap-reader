@@ -158,6 +158,8 @@ export interface SignallingMessage {
   byteOffset?: number;
   /** All TCP segments contributing to this message; empty/undefined for a single UDP datagram. */
   packetReferences?: PacketReference[];
+  /** Exact datagram or reassembled TCP message bytes used by the packet inspector. */
+  evidence?: EvidenceRef;
 }
 
 export interface SipCall {
@@ -189,7 +191,7 @@ export interface PacketReference {
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 export type ProtocolLayer = 'ras' | 'h225' | 'h245' | 'rtp-rtcp';
 export type DecodeStatus = 'decoded' | 'partial' | 'unsupported';
-export type EvidenceEncapsulation = 'udp' | 'tpkt-tcp' | 'h225-h245Control' | 'rtcp-compound';
+export type EvidenceEncapsulation = 'udp' | 'sip-tcp' | 'tpkt-tcp' | 'h225-h245Control' | 'rtcp-compound';
 
 export interface EvidenceRef {
   packetReferences: PacketReference[];
@@ -272,6 +274,22 @@ export interface RtpFlow {
   recognition?: RtpRecognition;
 }
 
+export interface RtcpFlow {
+  id: string;
+  fiveTuple: FiveTuple;
+  /** UDP datagrams containing at least one valid RTCP submessage. */
+  packetCount: number;
+  /** Individual RTCP submessages, including compound-packet members. */
+  messageCount: number;
+  /** Complete RTCP datagram payload bytes, including compound submessage headers. */
+  totalBytes: number;
+  packetTypes: string[];
+  ssrcs: string[];
+  sourceIds: string[];
+  firstPacket: PacketReference;
+  lastPacket: PacketReference;
+}
+
 export interface MediaSegmentAnalysis {
   id: string;
   protocol?: MediaBindingProtocol;
@@ -284,6 +302,7 @@ export interface MediaSegmentAnalysis {
 
 export interface MediaAnalyzeResult {
   rtpFlows: RtpFlow[];
+  rtcpFlows: RtcpFlow[];
   packetEvents: MediaPacketEvent[];
   bindings: MediaBinding[];
   /** Negotiation generations available independently for mapping, playback and export. */
@@ -339,6 +358,7 @@ export function withAnalysisResultDefaults(result: VoIPAnalyzeResult): VoIPAnaly
     media: {
       ...result.media,
       rtpFlows: result.media?.rtpFlows ?? [],
+      rtcpFlows: result.media?.rtcpFlows ?? [],
       packetEvents: result.media?.packetEvents ?? [],
       bindings: result.media?.bindings ?? [],
       mediaSegments: result.media?.mediaSegments ?? [],
