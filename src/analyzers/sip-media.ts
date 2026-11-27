@@ -8,6 +8,7 @@ import type {
 } from './types';
 import { fiveTupleKey } from './types';
 import { normalizeMediaCodec } from '../media/mapping';
+import { normalizeNetworkAddress } from '../network-address';
 
 type MediaKind = 'audio' | 'video';
 type SdpDirection = 'sendrecv' | 'sendonly' | 'recvonly' | 'inactive';
@@ -73,7 +74,7 @@ function ssrcIdentifier(value: string): string | undefined {
 function connectionAddress(value: string): string | undefined {
   const match = /^IN\s+IP[46]\s+(\S+)$/i.exec(value.trim());
   if (!match) return undefined;
-  return match[1].split('/')[0];
+  return normalizeNetworkAddress(match[1].split('/')[0]);
 }
 
 function staticCodec(payloadType: number): string | undefined {

@@ -14,6 +14,7 @@ import { decodeQ931 } from './q931';
 import { isH225Candidate, extractTpktFrames } from './tpkt';
 import type { TpktFrame } from './tpkt';
 import { packetTimestamp } from './types';
+import { formatEndpoint, formatNetworkAddress } from '../network-address';
 import type { ReassembledTcpStream } from './tcp-reassembly';
 import type { UdpDatagram } from './types';
 
@@ -57,13 +58,7 @@ function order(timestamp: number, sourceOrder: number, packetIndex: number, byte
 }
 
 function ip(bytes: Uint8Array): string {
-  if (bytes.length === 4) return Array.from(bytes).join('.');
-  if (bytes.length === 16) {
-    const words: number[] = [];
-    for (let index = 0; index < 16; index += 2) words.push((bytes[index] << 8) | bytes[index + 1]);
-    return words.map((word) => word.toString(16)).join(':');
-  }
-  return '';
+  return formatNetworkAddress(bytes) ?? '';
 }
 
 export function h323TransportAddress(value: PerValue | undefined): string | null {
@@ -75,11 +70,11 @@ export function h323TransportAddress(value: PerValue | undefined): string | null
   if (!body) return null;
   if ((kind === 'ipAddress' || kind === 'ip6Address' || kind === 'ipSourceRoute') && isPerOctets(body.ip) && typeof body.port === 'number') {
     const address = ip(perOctetsToBytes(body.ip));
-    return address ? `${address}:${body.port}` : null;
+    return address ? formatEndpoint(address, body.port) : null;
   }
-  if (kind === 'iPAddress' && isPerOctets(body.network) && typeof body.tsapIdentifier === 'number') {
+  if ((kind === 'iPAddress' || kind === 'iP6Address') && isPerOctets(body.network) && typeof body.tsapIdentifier === 'number') {
     const address = ip(perOctetsToBytes(body.network));
-    return address ? `${address}:${body.tsapIdentifier}` : null;
+    return address ? formatEndpoint(address, body.tsapIdentifier) : null;
   }
   return null;
 }
@@ -108,7 +103,7 @@ function aliases(value: PerValue | undefined): string[] {
 
 function channelMatches(stream: ReassembledTcpStream, channels: Set<string>): boolean {
   const tuple = stream.fiveTuple;
-  return channels.has(`${tuple.sourceAddress}:${tuple.sourcePort}`) || channels.has(`${tuple.destinationAddress}:${tuple.destinationPort}`);
+  return channels.has(formatEndpoint(tuple.sourceAddress, tuple.sourcePort)) || channels.has(formatEndpoint(tuple.destinationAddress, tuple.destinationPort));
 }
 
 function h245Correlation(value: PerValue): Record<string, JsonValue> {
@@ -399,7 +394,7 @@ export function extractH323Events(
 
   for (const stream of streams) {
     if (!channelMatches(stream, h245Channels)) continue;
-    const addresses = [`${stream.fiveTuple.sourceAddress}:${stream.fiveTuple.sourcePort}`, `${stream.fiveTuple.destinationAddress}:${stream.fiveTuple.destinationPort}`];
+    const addresses = [formatEndpoint(stream.fiveTuple.sourceAddress, stream.fiveTuple.sourcePort), formatEndpoint(stream.fiveTuple.destinationAddress, stream.fiveTuple.destinationPort)];
     const parents = Array.from(new Set(events.filter((event) => event.layer === 'h225' && addresses.includes(String(event.correlationHints.h245Address))).map((event) => event.id)));
     const parentEventId = parents.length === 1 ? parents[0] : undefined;
     for (const frame of extractTpktFrames(stream, diagnostics, 'h323.h245')) {

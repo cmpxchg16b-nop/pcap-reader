@@ -114,9 +114,9 @@ function mediaPackets(start: number): FixturePacket[] {
   return packets;
 }
 
-export function h323SlowStartPackets(): FixturePacket[] {
+export function h323SlowStartPackets(payloads: { h225: typeof data.h225; h245: typeof data.h245 } = data): FixturePacket[] {
   const builder: TcpBuilder = { packets: [], timestamp: baseTime, sequences: new Map() };
-  const setup = tpkt(q931(0x05, 0x4cc2, hex(data.h225.setup)));
+  const setup = tpkt(q931(0x05, 0x4cc2, hex(payloads.h225.setup)));
   const first = Math.floor(setup.length / 3);
   const second = Math.floor(setup.length * 2 / 3);
   const parts = [setup.subarray(0, first), setup.subarray(first, second), setup.subarray(second)];
@@ -130,13 +130,13 @@ export function h323SlowStartPackets(): FixturePacket[] {
   builder.timestamp += 5;
   builder.sequences.set(tcpKey(client, 4000, server, 1720), 1000 + setup.length);
   // Two complete H.225 messages share one TCP segment on the response channel.
-  const proceeding = tpkt(q931(0x02, 0x4cc2, hex(data.h225.callProceeding)));
-  const alerting = tpkt(q931(0x01, 0x4cc2, hex(data.h225.alerting)));
+  const proceeding = tpkt(q931(0x02, 0x4cc2, hex(payloads.h225.callProceeding)));
+  const alerting = tpkt(q931(0x01, 0x4cc2, hex(payloads.h225.alerting)));
   addTcp(builder, server, 1720, client, 4000, Buffer.concat([proceeding, alerting]));
-  addH225(builder, server, client, 0x07, hex(data.h225.connect));
+  addH225(builder, server, client, 0x07, hex(payloads.h225.connect));
   addH225(builder, client, server, 0x45, undefined, true);
   addH225(builder, server, client, 0x4d, undefined, true);
-  addH225(builder, client, server, 0x5a, hex(data.h225.releaseComplete));
+  addH225(builder, client, server, 0x5a, hex(payloads.h225.releaseComplete));
 
   const h245Messages: Array<[string, string]> = [
     ['tcs', server], ['msd', client], ['tcsAck', client], ['msdAck', server],
@@ -146,7 +146,7 @@ export function h323SlowStartPackets(): FixturePacket[] {
     const destination = source === client ? server : client;
     const sourcePort = source === client ? 5000 : 11000;
     const destinationPort = source === client ? 11000 : 5000;
-    addTcp(builder, source, sourcePort, destination, destinationPort, tpkt(hex(data.h245[name as keyof typeof data.h245])));
+    addTcp(builder, source, sourcePort, destination, destinationPort, tpkt(hex(payloads.h245[name as keyof typeof payloads.h245])));
   }
   return [...builder.packets, ...mediaPackets(baseTime + 100)].sort((left, right) => left.timestamp - right.timestamp);
 }

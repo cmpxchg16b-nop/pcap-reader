@@ -6,6 +6,7 @@ import {
   h264ParameterName,
 } from '../analyzers/h245-identifiers';
 import { h323TransportAddress } from '../parsers/h323';
+import { formatEndpoint, formatNetworkAddress as formatNetworkAddressBytes, networkAddressWithoutPort } from '../network-address';
 import type { PerValue } from '../parsers/per';
 import { Q931_MESSAGE_TYPES } from '../parsers/q931';
 import {
@@ -103,44 +104,16 @@ export const H323_SCALAR_FORMAT_OVERRIDES: readonly ScalarFormatOverride[] = [
   }],
 ];
 
-function ipv6Text(bytes: Uint8Array): string {
-  const words: number[] = [];
-  for (let index = 0; index < 16; index += 2) words.push((bytes[index] << 8) | bytes[index + 1]);
-  let bestStart = -1;
-  let bestLength = 0;
-  for (let index = 0; index < words.length;) {
-    if (words[index] !== 0) { index += 1; continue; }
-    let end = index;
-    while (end < words.length && words[end] === 0) end += 1;
-    if (end - index > bestLength) { bestStart = index; bestLength = end - index; }
-    index = end;
-  }
-  if (bestLength < 2) return words.map((word) => word.toString(16)).join(':');
-  const left = words.slice(0, bestStart).map((word) => word.toString(16)).join(':');
-  const right = words.slice(bestStart + bestLength).map((word) => word.toString(16)).join(':');
-  return `${left}::${right}`;
-}
-
 export const formatNetworkAddress: DisplayValueFormatter = (value) => {
   const bytes = octets(value);
-  if (bytes?.length === 4) return Array.from(bytes).join('.');
-  if (bytes?.length === 16) return ipv6Text(bytes);
-  return undefined;
+  return bytes ? formatNetworkAddressBytes(bytes) ?? undefined : undefined;
 };
 
 function canonicalTransportAddress(value: string): string {
-  const separator = value.lastIndexOf(':');
-  if (separator <= 0 || value.indexOf(':') === separator) return value;
-  const address = value.slice(0, separator);
-  const words = address.split(':');
-  if (words.length !== 8 || !words.every((word) => /^[0-9a-f]{1,4}$/i.test(word))) return value;
-  const bytes = new Uint8Array(16);
-  words.forEach((word, index) => {
-    const parsed = Number.parseInt(word, 16);
-    bytes[index * 2] = parsed >> 8;
-    bytes[index * 2 + 1] = parsed & 0xff;
-  });
-  return `[${ipv6Text(bytes)}]${value.slice(separator)}`;
+  const address = networkAddressWithoutPort(value);
+  if (address === value) return value;
+  const port = /:(\d+)$/.exec(value)?.[1];
+  return port ? formatEndpoint(address, Number(port)) : value;
 }
 
 /** Applies to TransportAddress in RAS, H.225 and H.245, including arrays of addresses. */

@@ -17,12 +17,13 @@ import CloseIcon from '@mui/icons-material/Close';
 import NetworkCheckIcon from '@mui/icons-material/NetworkCheck';
 import { useTranslation } from 'react-i18next';
 import type { FileDataSource, FiveTuple, ProtocolEvent } from '../analyzers/types';
+import { formatEndpoint } from '../network-address';
 import JsonTree from './JsonTree';
 import PacketBytesPanel from './PacketBytesPanel';
 import { H323_DISPLAY_FORMAT_OVERRIDES, H323_SCALAR_FORMAT_OVERRIDES } from './h323-display';
 
 function tupleText(tuple: FiveTuple): string {
-  return `${tuple.protocol} · ${tuple.sourceAddress}:${tuple.sourcePort} → ${tuple.destinationAddress}:${tuple.destinationPort}`;
+  return `${tuple.protocol} · ${formatEndpoint(tuple.sourceAddress, tuple.sourcePort)} → ${formatEndpoint(tuple.destinationAddress, tuple.destinationPort)}`;
 }
 
 export default function ProtocolEventDialog({ event, onClose, sources, onReattachFiles }: {

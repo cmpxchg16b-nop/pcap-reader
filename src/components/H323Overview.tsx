@@ -22,6 +22,7 @@ import {
 import DataObjectIcon from '@mui/icons-material/DataObject';
 import { useTranslation } from 'react-i18next';
 import type { FileDataSource, FiveTuple, H323SignallingEvent, VoIPAnalyzeResult } from '../analyzers/types';
+import { formatEndpoint } from '../network-address';
 import { h323SignallingEventCount } from '../analyzers/h323-summary';
 import H323BusinessView from './H323BusinessView';
 import MediaTaskPanel from './MediaTaskPanel';
@@ -34,7 +35,7 @@ const DECODE_STATUSES = ['decoded', 'partial', 'unsupported'] as const;
 type H323Layer = H323SignallingEvent['layer'];
 
 function tupleText(tuple: FiveTuple): string {
-  return `${tuple.protocol} · ${tuple.sourceAddress}:${tuple.sourcePort} → ${tuple.destinationAddress}:${tuple.destinationPort}`;
+  return `${tuple.protocol} · ${formatEndpoint(tuple.sourceAddress, tuple.sourcePort)} → ${formatEndpoint(tuple.destinationAddress, tuple.destinationPort)}`;
 }
 
 export function displayFrameNumber(packetIndex: number): number {
@@ -193,8 +194,8 @@ export default function H323Overview({ result, sources, selectedEventId, onSelec
                     <TableRow key={event.id} hover>
                       <TableCell className="mono" title={event.timestamp}>{event.timestamp}</TableCell>
                       <TableCell>{event.messageType}</TableCell>
-                      <TableCell className="mono">{event.transport.sourceAddress}:{event.transport.sourcePort}</TableCell>
-                      <TableCell className="mono">{event.transport.destinationAddress}:{event.transport.destinationPort}</TableCell>
+                      <TableCell className="mono">{formatEndpoint(event.transport.sourceAddress, event.transport.sourcePort)}</TableCell>
+                      <TableCell className="mono">{formatEndpoint(event.transport.destinationAddress, event.transport.destinationPort)}</TableCell>
                       <TableCell>{event.summary}</TableCell>
                       <TableCell><Chip size="small" variant="outlined" label={t(`h323.status.${event.decodeStatus}`)} color={event.decodeStatus === 'decoded' ? 'success' : event.decodeStatus === 'partial' ? 'warning' : 'default'} /></TableCell>
                       <TableCell><Button size="small" startIcon={<DataObjectIcon />} onClick={() => onSelectEvent(event.id)} data-testid="h323-evidence-button">{t('h323.openEvidence')}</Button></TableCell>

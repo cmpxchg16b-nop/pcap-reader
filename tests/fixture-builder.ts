@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer';
+import { parseNetworkAddress } from '../src/network-address';
 
 export interface FixturePacket {
   timestamp: number;
@@ -12,6 +13,10 @@ export interface UdpOptions {
   destinationAddress: string;
   destinationPort: number;
   payload: Uint8Array | string;
+  /** Complete IPv6 extension-header chain whose final Next Header value is UDP or TCP. */
+  ipv6Extensions?: Uint8Array;
+  /** Next Header value in the base IPv6 header; defaults to Hop-by-Hop Options (0). */
+  ipv6FirstNextHeader?: number;
 }
 
 function ipChecksum(header: Buffer): number {
@@ -21,31 +26,47 @@ function ipChecksum(header: Buffer): number {
   return (~sum) & 0xffff;
 }
 
-export function udpFrame(options: UdpOptions): FixturePacket {
-  const payload = typeof options.payload === 'string' ? Buffer.from(options.payload, 'utf8') : Buffer.from(options.payload);
-  const source = options.sourceAddress.split('.').map(Number);
-  const destination = options.destinationAddress.split('.').map(Number);
+function transportFrame(options: UdpOptions, protocol: 6 | 17, transport: Buffer): FixturePacket {
+  const source = parseNetworkAddress(options.sourceAddress);
+  const destination = parseNetworkAddress(options.destinationAddress);
+  if (!source || !destination || source.family !== destination.family) throw new Error('Fixture endpoints must be valid addresses from the same IP family.');
   const ethernet = Buffer.alloc(14);
   Buffer.from([0x02, 0x00, 0x00, 0x00, 0x00, 0x02]).copy(ethernet, 0);
   Buffer.from([0x02, 0x00, 0x00, 0x00, 0x00, 0x01]).copy(ethernet, 6);
-  ethernet.writeUInt16BE(0x0800, 12);
+  ethernet.writeUInt16BE(source.family === 4 ? 0x0800 : 0x86dd, 12);
 
+  if (source.family === 6) {
+    const extensions = Buffer.from(options.ipv6Extensions ?? []);
+    const ip = Buffer.alloc(40);
+    ip[0] = 0x60;
+    ip.writeUInt16BE(extensions.length + transport.length, 4);
+    ip[6] = extensions.length > 0 ? options.ipv6FirstNextHeader ?? 0 : protocol;
+    ip[7] = 64;
+    Buffer.from(source.bytes).copy(ip, 8);
+    Buffer.from(destination.bytes).copy(ip, 24);
+    return { timestamp: options.timestamp, frame: Buffer.concat([ethernet, ip, extensions, transport]) };
+  }
+  if (options.ipv6Extensions?.length) throw new Error('IPv6 extension headers require IPv6 fixture endpoints.');
   const ip = Buffer.alloc(20);
   ip[0] = 0x45;
-  ip.writeUInt16BE(20 + 8 + payload.length, 2);
+  ip.writeUInt16BE(20 + transport.length, 2);
   ip.writeUInt16BE((options.sourcePort ^ options.destinationPort) & 0xffff, 4);
   ip[8] = 64;
-  ip[9] = 17;
-  source.forEach((octet, index) => { ip[12 + index] = octet; });
-  destination.forEach((octet, index) => { ip[16 + index] = octet; });
+  ip[9] = protocol;
+  Buffer.from(source.bytes).copy(ip, 12);
+  Buffer.from(destination.bytes).copy(ip, 16);
   ip.writeUInt16BE(ipChecksum(ip), 10);
+  return { timestamp: options.timestamp, frame: Buffer.concat([ethernet, ip, transport]) };
+}
 
+export function udpFrame(options: UdpOptions): FixturePacket {
+  const payload = typeof options.payload === 'string' ? Buffer.from(options.payload, 'utf8') : Buffer.from(options.payload);
   const udp = Buffer.alloc(8 + payload.length);
   udp.writeUInt16BE(options.sourcePort, 0);
   udp.writeUInt16BE(options.destinationPort, 2);
   udp.writeUInt16BE(udp.length, 4);
   payload.copy(udp, 8);
-  return { timestamp: options.timestamp, frame: Buffer.concat([ethernet, ip, udp]) };
+  return transportFrame(options, 17, udp);
 }
 
 export interface TcpOptions extends UdpOptions {
@@ -59,22 +80,7 @@ export function tcpFrame(options: TcpOptions): FixturePacket {
   const payload = typeof options.payload === 'string' ? Buffer.from(options.payload, 'utf8') : Buffer.from(options.payload);
   const tcpOptions = Buffer.from(options.options ?? []);
   if (tcpOptions.length % 4 !== 0) throw new Error('Fixture TCP options must be 32-bit aligned.');
-  const source = options.sourceAddress.split('.').map(Number);
-  const destination = options.destinationAddress.split('.').map(Number);
-  const ethernet = Buffer.alloc(14);
-  Buffer.from([0x02, 0x00, 0x00, 0x00, 0x00, 0x02]).copy(ethernet, 0);
-  Buffer.from([0x02, 0x00, 0x00, 0x00, 0x00, 0x01]).copy(ethernet, 6);
-  ethernet.writeUInt16BE(0x0800, 12);
   const tcpLength = 20 + tcpOptions.length + payload.length;
-  const ip = Buffer.alloc(20);
-  ip[0] = 0x45;
-  ip.writeUInt16BE(20 + tcpLength, 2);
-  ip.writeUInt16BE((options.sourcePort ^ options.destinationPort) & 0xffff, 4);
-  ip[8] = 64;
-  ip[9] = 6;
-  source.forEach((octet, index) => { ip[12 + index] = octet; });
-  destination.forEach((octet, index) => { ip[16 + index] = octet; });
-  ip.writeUInt16BE(ipChecksum(ip), 10);
   const tcp = Buffer.alloc(tcpLength);
   tcp.writeUInt16BE(options.sourcePort, 0);
   tcp.writeUInt16BE(options.destinationPort, 2);
@@ -85,7 +91,7 @@ export function tcpFrame(options: TcpOptions): FixturePacket {
   tcp.writeUInt16BE(65_535, 14);
   tcpOptions.copy(tcp, 20);
   payload.copy(tcp, 20 + tcpOptions.length);
-  return { timestamp: options.timestamp, frame: Buffer.concat([ethernet, ip, tcp]) };
+  return transportFrame(options, 6, tcp);
 }
 
 export function sip(startLine: string, headers: Array<[string, string]>, body = ''): Buffer {

@@ -80,6 +80,7 @@ import type { AnalysisDiagnostic, FiveTuple, MediaBinding, MediaPacketEvent, Rtc
 import { restoreManualBindings } from './analyzers/h323-business';
 import { h323SignallingEventCount } from './analyzers/h323-summary';
 import { associatedRtcpFlows, isRtcpSelectionId, rtcpSelectionId, standaloneRtcpFlows } from './media/flows';
+import { formatEndpoint } from './network-address';
 import { CaptureParseError } from './parsers/errors';
 import { deleteAnalysisResult, loadAnalysisResult, saveAnalysisResult } from './result-store';
 import { STORAGE_KEY, createProject, loadWorkspace, projectInputSnapshot, removeFileFromProject, removeProjectFromWorkspace, serializeWorkspaceForStorage } from './workspace-data';
@@ -116,7 +117,7 @@ function formatDate(value?: string | null): string {
 }
 
 function endpoint(address: string, port: number): string {
-  return `${address}:${port}`;
+  return formatEndpoint(address, port);
 }
 
 function tupleText(tuple: FiveTuple): string {

@@ -20,6 +20,7 @@ import {
   h323TunnelingPackets,
 } from '../tests/h323-fixture-builder';
 import { mediaFixturePackets } from '../tests/media-fixture-builder';
+import { ipv6H323Packets, ipv6SipTcpPackets, ipv6SipUdpPackets, mixedIpPackets } from '../tests/ip-fixture-builder';
 
 const output = path.resolve('tests/fixtures');
 mkdirSync(output, { recursive: true });
@@ -48,6 +49,12 @@ const files: Record<string, Buffer> = {
   'rtp-telephone-event.pcap': pcap(mediaFixturePackets('rtp-telephone-event.pcap')),
   'rtp-telephone-event-only.pcap': pcap(mediaFixturePackets('rtp-telephone-event-only.pcap')),
   'rtp-opus.pcap': pcap(mediaFixturePackets('rtp-opus.pcap')),
+  'ipv6-sip-rtp.pcap': pcap(ipv6SipUdpPackets()),
+  'ipv6-sip-rtp.pcapng': pcapng(ipv6SipUdpPackets()),
+  'ipv6-sip-tcp.pcap': pcap(ipv6SipTcpPackets()),
+  'ipv6-h323.pcap': pcap(ipv6H323Packets()),
+  'mixed-ip.pcap': pcap(mixedIpPackets()),
+  'mixed-ip.pcapng': pcapng(mixedIpPackets()),
 };
 for (const [name, bytes] of Object.entries(files)) writeFileSync(path.join(output, name), bytes);
 console.log(`Generated ${Object.keys(files).length} fixtures in ${output}`);

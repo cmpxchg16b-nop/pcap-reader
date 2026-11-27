@@ -6,6 +6,7 @@ import type {
 } from './types';
 import { fiveTupleKey } from './types';
 import { normalizeSignallingCodec, staticPayloadTypeForSignallingCodec } from '../media/mapping';
+import { formatEndpoint, formatNetworkAddress, networkAddressWithoutPort } from '../network-address';
 import {
   acknowledgedCapabilitiesForSession, buildH323CapabilitySets, capabilitiesMatchCodec, describeH245DataType, rtpPayloadTypeFromParameters,
 } from './h245-capabilities';
@@ -209,8 +210,7 @@ function aliasesOf(event: H323SignallingEvent): string[] {
   ]);
 }
 function withoutPort(value: string): string {
-  const match = /^(.*):(\d+)$/.exec(value);
-  return match ? match[1] : value;
+  return networkAddressWithoutPort(value);
 }
 function endpointName(endpoint: H323EndpointObservation | undefined, fallback: string): string {
   return endpoint?.aliases[0] ?? endpoint?.identifiers[0] ?? endpoint?.addresses[0] ?? fallback;
@@ -267,8 +267,8 @@ function pairRasEvents(events: H323SignallingEvent[], issues: H323BusinessIssue[
 }
 
 function connectionKey(event: H323SignallingEvent): string {
-  const left = `${event.transport.sourceAddress}:${event.transport.sourcePort}`;
-  const right = `${event.transport.destinationAddress}:${event.transport.destinationPort}`;
+  const left = formatEndpoint(event.transport.sourceAddress, event.transport.sourcePort);
+  const right = formatEndpoint(event.transport.destinationAddress, event.transport.destinationPort);
   return [left, right].sort().join('|');
 }
 
@@ -468,13 +468,9 @@ function transportAddress(value: JsonValue | undefined): string | undefined {
   const octets = text(object(body?.network)?.$octets);
   const port = number(body?.tsapIdentifier);
   if (!octets || port === undefined || !/^[0-9a-f]+$/i.test(octets) || octets.length % 2 !== 0) return undefined;
-  const bytes = octets.match(/.{2}/g)?.map((pair) => Number.parseInt(pair, 16)) ?? [];
-  if (bytes.length === 4) return `${bytes.join('.')}:${port}`;
-  if (bytes.length === 16) {
-    const words = Array.from({ length: 8 }, (_, index) => ((bytes[index * 2] << 8) | bytes[index * 2 + 1]).toString(16));
-    return `[${words.join(':')}]:${port}`;
-  }
-  return undefined;
+  const bytes = Uint8Array.from(octets.match(/.{2}/g) ?? [], (pair) => Number.parseInt(pair, 16));
+  const address = formatNetworkAddress(bytes);
+  return address ? formatEndpoint(address, port) : undefined;
 }
 
 function associateH245ToCall(event: H323SignallingEvent, calls: H323Call[]): H323Call | undefined {
@@ -662,7 +658,7 @@ function buildMediaSessions(events: H323SignallingEvent[], calls: H323Call[], fl
     }
     if (session.mediaChannel) {
       const destination = session.mediaChannel;
-      const matches = flows.filter((flow) => `${flow.fiveTuple.destinationAddress}:${flow.fiveTuple.destinationPort}` === destination);
+      const matches = flows.filter((flow) => formatEndpoint(flow.fiveTuple.destinationAddress, flow.fiveTuple.destinationPort) === destination);
       for (const flow of matches) session.flowKeys.push(fiveTupleKey(flow.fiveTuple));
       session.flowKeys = unique(session.flowKeys);
     }
